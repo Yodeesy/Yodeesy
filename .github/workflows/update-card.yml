@@ -1,0 +1,58 @@
+name: Update Profile Desk Card
+
+on:
+  # Refresh generated SVGs every 24 hours at 00:00 UTC.
+  schedule:
+    - cron: "0 0 * * *"
+  # Allow one-click manual regeneration from the GitHub Actions UI.
+  workflow_dispatch:
+  # Automatically regenerate with live GitHub data when generator code changes.
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/**"
+      - "tests/**"
+      - ".github/workflows/update-card.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-profile-desk-card
+  cancel-in-progress: true
+
+jobs:
+  generate:
+    name: Test and Generate Profile SVGs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Generate dark and light SVGs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_USERNAME: ${{ github.repository_owner }}
+        run: python scripts/generate_card.py --output-dir assets
+
+      - name: Commit updated SVG assets
+        run: |
+          if [ -z "$(git status --porcelain assets/)" ]; then
+            echo "No changes in generated SVG assets."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/desk-dark.svg assets/desk-light.svg
+          git commit -m "chore(assets): refresh 24h profile telemetry SVGs"
+          git push
