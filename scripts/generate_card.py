@@ -23,10 +23,11 @@ import urllib.request
 
 GITHUB_GRAPHQL_URL = "https://api.github.com/graphql"
 DEFAULT_USERNAME = "Yodeesy"
-DEFAULT_HOMEPAGE = "https://yodeesy.github.io"
+DEFAULT_VERSES_PATH = Path(__file__).resolve().parents[1] / "data" / "verses.json"
 HEARTBEAT_WINDOW_DAYS = 30
 ACTIVE_CAT_COMMIT_THRESHOLD = 5
 MAX_LANGUAGE_SEGMENTS = 3
+MAX_VERSE_DISPLAY_UNITS = 16.0
 
 # Abbreviated display names keep the language telemetry line compact.
 LANGUAGE_ABBREVIATIONS: dict[str, str] = {
@@ -87,6 +88,17 @@ class LanguageShare:
 
 
 @dataclass(frozen=True)
+class Verse:
+  """Represents a short daily poetic line rendered in the bottom banner."""
+
+  text: str
+  author: str
+
+
+DEFAULT_VERSE = Verse(text="行到水穷处，坐看云起时", author="王维")
+
+
+@dataclass(frozen=True)
 class ProfileTelemetry:
   """Public GitHub activity metrics rendered onto the profile SVG card."""
 
@@ -97,7 +109,7 @@ class ProfileTelemetry:
   uptime_days: int
   top_languages: tuple[LanguageShare, ...]
   synced_date_utc: str
-  homepage_url: str = DEFAULT_HOMEPAGE
+  daily_verse: Verse = DEFAULT_VERSE
 
   @property
   def peak_daily_commits(self) -> int:
@@ -278,10 +290,46 @@ def aggregate_languages(
   )
 
 
+def estimate_display_units(text: str) -> float:
+  """Estimates single-line width in CJK-character units (ASCII=0.55, CJK=1.0)."""
+  return sum(0.55 if ord(ch) < 128 else 1.0 for ch in text)
+
+
+def load_verses(verses_path: Path = DEFAULT_VERSES_PATH) -> tuple[Verse, ...]:
+  """Loads curated short verses from a JSON file.
+
+  Args:
+    verses_path: Path to a JSON array of {"text", "author"} objects.
+
+  Returns:
+    Non-empty tuple of Verse entries (falls back to DEFAULT_VERSE if missing).
+  """
+  if not verses_path.is_file():
+    return (DEFAULT_VERSE,)
+
+  raw_items = json.loads(verses_path.read_text(encoding="utf-8"))
+  verses = tuple(
+      Verse(text=str(item["text"]).strip(), author=str(item["author"]).strip())
+      for item in raw_items
+      if item.get("text")
+  )
+  return verses or (DEFAULT_VERSE,)
+
+
+def select_daily_verse(
+    verses: tuple[Verse, ...],
+    target_date: date,
+) -> Verse:
+  """Deterministically selects one verse for the given UTC calendar date."""
+  if not verses:
+    return DEFAULT_VERSE
+  return verses[target_date.toordinal() % len(verses)]
+
+
 def parse_graphql_telemetry(
     payload: dict[str, Any],
     username: str,
-    homepage_url: str = DEFAULT_HOMEPAGE,
+    verses: tuple[Verse, ...] = (DEFAULT_VERSE,),
     now_utc: datetime | None = None,
 ) -> ProfileTelemetry:
   """Parses a GitHub GraphQL user response into ProfileTelemetry.
@@ -289,7 +337,7 @@ def parse_graphql_telemetry(
   Args:
     payload: Decoded JSON response from GitHub's GraphQL API.
     username: Target GitHub login.
-    homepage_url: Personal homepage URL displayed in the terminal prompt.
+    verses: Curated verse pool used to pick the daily poetic line.
     now_utc: Optional override for current UTC timestamp (used in tests).
 
   Returns:
@@ -351,14 +399,14 @@ def parse_graphql_telemetry(
       uptime_days=uptime_days,
       top_languages=top_languages,
       synced_date_utc=reference_now.strftime("%Y-%m-%d"),
-      homepage_url=homepage_url,
+      daily_verse=select_daily_verse(verses, reference_now.date()),
   )
 
 
 def fetch_github_telemetry(
     username: str,
     token: str,
-    homepage_url: str = DEFAULT_HOMEPAGE,
+    verses: tuple[Verse, ...] = (DEFAULT_VERSE,),
     timeout_seconds: int = 20,
 ) -> ProfileTelemetry:
   """Queries the GitHub GraphQL API for public profile telemetry.
@@ -366,7 +414,7 @@ def fetch_github_telemetry(
   Args:
     username: GitHub username to query.
     token: GitHub authentication token (e.g., GITHUB_TOKEN in Actions).
-    homepage_url: Personal homepage URL displayed on the card.
+    verses: Curated verse pool used to pick the daily poetic line.
     timeout_seconds: HTTP request timeout in seconds.
 
   Returns:
@@ -403,16 +451,18 @@ def fetch_github_telemetry(
     raise RuntimeError(f"Network error contacting GitHub API: {exc}") from exc
 
   try:
-    return parse_graphql_telemetry(payload, username, homepage_url=homepage_url)
+    return parse_graphql_telemetry(payload, username, verses=verses)
   except ValueError as exc:
     raise RuntimeError(str(exc)) from exc
 
 
 def build_demo_telemetry(
     username: str = DEFAULT_USERNAME,
-    homepage_url: str = DEFAULT_HOMEPAGE,
+    verses: tuple[Verse, ...] = (DEFAULT_VERSE,),
+    now_utc: datetime | None = None,
 ) -> ProfileTelemetry:
   """Builds deterministic sample telemetry for offline local previewing."""
+  reference_now = now_utc or datetime.now(timezone.utc)
   sample_30 = (
       1, 0, 2, 4, 1, 0, 3, 8, 5, 2,
       1, 0, 0, 3, 6, 11, 4, 2, 0, 1,
@@ -429,8 +479,8 @@ def build_demo_telemetry(
           LanguageShare(name="C++", percentage=19.0, color="#f34b7d"),
           LanguageShare(name="Other", percentage=13.0, color="#8b949e"),
       ),
-      synced_date_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-      homepage_url=homepage_url,
+      synced_date_utc=reference_now.strftime("%Y-%m-%d"),
+      daily_verse=select_daily_verse(verses, reference_now.date()),
   )
 
 
@@ -540,11 +590,18 @@ def render_svg(telemetry: ProfileTelemetry, palette: ThemePalette) -> str:
   wave_path, area_path = build_heartbeat_paths(telemetry.commits_last_30_days)
 
   esc_user_upper = html.escape(telemetry.username.upper(), quote=True)
-  esc_homepage = html.escape(telemetry.homepage_url, quote=True)
   esc_langs = html.escape(
       format_language_summary(telemetry.top_languages), quote=True
   )
   esc_synced = html.escape(telemetry.synced_date_utc, quote=True)
+  esc_verse_text = html.escape(telemetry.daily_verse.text, quote=True)
+  esc_verse_author = html.escape(telemetry.daily_verse.author, quote=True)
+  author_markup = (
+      f'<text x="796" y="244" fill="{p.muted}" font-size="12" '
+      f'text-anchor="end" class="verse">— {esc_verse_author}</text>'
+      if esc_verse_author
+      else ""
+  )
 
   steam_duration = "2.0s" if telemetry.last_7_day_commits >= 14 else "3.0s"
   if telemetry.is_cat_awake:
@@ -562,9 +619,6 @@ def render_svg(telemetry: ProfileTelemetry, palette: ThemePalette) -> str:
         'class="mono zzz">z</text>'
     )
 
-  # Position the blinking cursor cleanly after "$ open <homepage>".
-  prompt_text = f"open {telemetry.homepage_url}"
-  cursor_x = min(798.0, 508.0 + len(prompt_text) * 6.9 + 5.0)
   lang_bar_svg = build_language_bar_svg(telemetry.top_languages, p)
 
   return f"""<svg viewBox="0 0 840 280" width="840" height="280" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="{esc_user_upper} GitHub Profile Telemetry Desk">
@@ -597,6 +651,10 @@ def render_svg(telemetry: ProfileTelemetry, palette: ThemePalette) -> str:
     .sans {{
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
     }}
+    .verse {{
+      font-family: "Songti SC", "STSong", "Noto Serif CJK SC", "PingFang SC", "Microsoft YaHei", Georgia, serif;
+      letter-spacing: 0.4px;
+    }}
     @keyframes traceMove {{
       0% {{ stroke-dashoffset: 380; }}
       100% {{ stroke-dashoffset: 0; }}
@@ -622,10 +680,6 @@ def render_svg(telemetry: ProfileTelemetry, palette: ThemePalette) -> str:
       0%, 100% {{ opacity: 0.95; }}
       50% {{ opacity: 0.25; }}
     }}
-    @keyframes cursorBlink {{
-      0%, 49% {{ opacity: 1; }}
-      50%, 100% {{ opacity: 0; }}
-    }}
     @keyframes zFloat {{
       0% {{ opacity: 0; transform: translate(0, 2px); }}
       50% {{ opacity: 0.9; }}
@@ -650,9 +704,6 @@ def render_svg(telemetry: ProfileTelemetry, palette: ThemePalette) -> str:
     }}
     .twk {{
       animation: twinkle 2.6s ease-in-out infinite;
-    }}
-    .cursor {{
-      animation: cursorBlink 1.1s steps(1) infinite;
     }}
     .zzz {{
       animation: zFloat 2.4s ease-out infinite;
@@ -751,11 +802,11 @@ def render_svg(telemetry: ProfileTelemetry, palette: ThemePalette) -> str:
   <!-- Language proportion bar. -->
 {lang_bar_svg}
 
-  <!-- Terminal homepage prompt. -->
+  <!-- Daily poetic verse banner. -->
   <rect x="478" y="222" width="332" height="36" rx="8" fill="{p.panel_bg}" stroke="{p.border}"/>
-  <text x="492" y="244" fill="{p.accent_green}" font-size="12.5" font-weight="700" class="mono">$</text>
-  <text x="508" y="244" fill="{p.text}" font-size="12.5" class="mono">open {esc_homepage}</text>
-  <rect x="{cursor_x:.1f}" y="232" width="8" height="14" fill="{p.accent_primary}" class="cursor"/>
+  <text x="492" y="244" fill="{p.accent_green}" font-size="13.5" font-weight="700" class="mono">›</text>
+  <text x="506" y="244" fill="{p.text}" font-size="13" class="verse">{esc_verse_text}</text>
+  {author_markup}
 </svg>
 """
 
@@ -794,9 +845,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
       help="GitHub username to fetch telemetry for.",
   )
   parser.add_argument(
-      "--homepage",
-      default=DEFAULT_HOMEPAGE,
-      help="Homepage URL rendered in the terminal prompt.",
+      "--verses-file",
+      type=Path,
+      default=DEFAULT_VERSES_PATH,
+      help="JSON file containing curated short daily verses.",
   )
   parser.add_argument(
       "--output-dir",
@@ -815,9 +867,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
   """CLI entrypoint."""
   args = parse_args(argv)
+  verses = load_verses(args.verses_file)
   if args.demo:
     telemetry = build_demo_telemetry(
-        username=args.username, homepage_url=args.homepage
+        username=args.username, verses=verses
     )
   else:
     token = os.environ.get("GITHUB_TOKEN", "").strip()
@@ -831,7 +884,7 @@ def main(argv: list[str] | None = None) -> int:
     telemetry = fetch_github_telemetry(
         username=args.username,
         token=token,
-        homepage_url=args.homepage,
+        verses=verses,
     )
 
   dark_path, light_path = write_cards(telemetry, args.output_dir)

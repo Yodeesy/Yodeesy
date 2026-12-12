@@ -115,7 +115,8 @@ class GenerateCardTest(unittest.TestCase):
 
   def test_render_svg_is_valid_xml_and_github_sanitizer_safe(self) -> None:
     """Both dark and light SVGs parse as valid XML without forbidden tags."""
-    telemetry = gc.build_demo_telemetry()
+    verses = gc.load_verses()
+    telemetry = gc.build_demo_telemetry(verses=verses)
     for palette in (gc.DARK_PALETTE, gc.LIGHT_PALETTE):
       svg_text = gc.render_svg(telemetry, palette)
       root = ET.fromstring(svg_text)
@@ -123,7 +124,23 @@ class GenerateCardTest(unittest.TestCase):
       self.assertNotIn("<script", svg_text.lower())
       self.assertNotIn("<animate", svg_text.lower())
       self.assertIn("YODEESY // VITALS", svg_text)
-      self.assertIn("https://yodeesy.github.io", svg_text)
+      self.assertIn(telemetry.daily_verse.text, svg_text)
+
+  def test_verses_catalog_fits_single_line_and_rotates_daily(self) -> None:
+    """All curated verses stay within single-line display width and rotate."""
+    verses = gc.load_verses()
+    self.assertGreaterEqual(len(verses), 10)
+    for verse in verses:
+      self.assertTrue(verse.text)
+      self.assertLessEqual(
+          gc.estimate_display_units(verse.text),
+          gc.MAX_VERSE_DISPLAY_UNITS,
+          msg=f"Verse too wide for single-line banner: {verse.text}",
+      )
+
+    day_one = gc.select_daily_verse(verses, date(2026, 12, 13))
+    day_two = gc.select_daily_verse(verses, date(2026, 12, 14))
+    self.assertNotEqual(day_one, day_two)
 
   def test_render_svg_all_zero_commits_shows_sleeping_cat(self) -> None:
     """Zero-commit telemetry renders cleanly and switches the cat to nap mode."""

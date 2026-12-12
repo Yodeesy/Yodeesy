@@ -11,6 +11,7 @@ on:
     branches:
       - main
     paths:
+      - "data/**"
       - "scripts/**"
       - "tests/**"
       - ".github/workflows/update-card.yml"
