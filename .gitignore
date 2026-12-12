@@ -1,0 +1,10 @@
+# Python bytecode and cache artifacts.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.venv/
+
+# OS metadata files.
+.DS_Store
+Thumbs.db
