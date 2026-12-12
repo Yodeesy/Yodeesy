@@ -16,6 +16,8 @@ import html
 import json
 import os
 from pathlib import Path
+import random
+import re
 import sys
 from typing import Any
 import urllib.error
@@ -27,7 +29,8 @@ DEFAULT_VERSES_PATH = Path(__file__).resolve().parents[1] / "data" / "verses.jso
 HEARTBEAT_WINDOW_DAYS = 30
 ACTIVE_CAT_COMMIT_THRESHOLD = 5
 MAX_LANGUAGE_SEGMENTS = 3
-MAX_VERSE_DISPLAY_UNITS = 16.0
+MAX_VERSE_DISPLAY_UNITS = 22.5
+VERSE_MARKER_RE = re.compile(r"<!--\s*verse:\s*(.*?)\s*-->")
 
 # Abbreviated display names keep the language telemetry line compact.
 LANGUAGE_ABBREVIATIONS: dict[str, str] = {
@@ -95,7 +98,7 @@ class Verse:
   author: str
 
 
-DEFAULT_VERSE = Verse(text="行到水穷处，坐看云起时", author="王维")
+DEFAULT_VERSE = Verse(text="明月松間照，清泉石上流", author="王維")
 
 
 @dataclass(frozen=True)
@@ -316,29 +319,53 @@ def load_verses(verses_path: Path = DEFAULT_VERSES_PATH) -> tuple[Verse, ...]:
   return verses or (DEFAULT_VERSE,)
 
 
-def select_daily_verse(
+def extract_previous_verse_text(svg_path: Path) -> str | None:
+  """Extracts the previously rendered verse text from an existing SVG file."""
+  if not svg_path.is_file():
+    return None
+  match = VERSE_MARKER_RE.search(svg_path.read_text(encoding="utf-8"))
+  return html.unescape(match.group(1)) if match else None
+
+
+def select_random_verse(
     verses: tuple[Verse, ...],
-    target_date: date,
+    exclude_text: str | None = None,
+    rng: random.Random | None = None,
 ) -> Verse:
-  """Deterministically selects one verse for the given UTC calendar date."""
+  """Randomly selects one verse, avoiding immediate repetition when possible.
+
+  Args:
+    verses: Non-empty pool of candidate verses.
+    exclude_text: Optional previously rendered verse text to exclude.
+    rng: Optional random generator instance (defaults to OS SystemRandom).
+
+  Returns:
+    Randomly selected Verse.
+  """
   if not verses:
     return DEFAULT_VERSE
-  return verses[target_date.toordinal() % len(verses)]
+  candidates = [v for v in verses if v.text != exclude_text] or list(verses)
+  chooser = rng or random.SystemRandom()
+  return chooser.choice(candidates)
 
 
 def parse_graphql_telemetry(
     payload: dict[str, Any],
     username: str,
     verses: tuple[Verse, ...] = (DEFAULT_VERSE,),
+    exclude_verse_text: str | None = None,
     now_utc: datetime | None = None,
+    rng: random.Random | None = None,
 ) -> ProfileTelemetry:
   """Parses a GitHub GraphQL user response into ProfileTelemetry.
 
   Args:
     payload: Decoded JSON response from GitHub's GraphQL API.
     username: Target GitHub login.
-    verses: Curated verse pool used to pick the daily poetic line.
+    verses: Curated verse pool used to randomly pick the daily poetic line.
+    exclude_verse_text: Previously displayed verse text to avoid repeating.
     now_utc: Optional override for current UTC timestamp (used in tests).
+    rng: Optional random generator for deterministic testing.
 
   Returns:
     Parsed ProfileTelemetry instance.
@@ -399,7 +426,9 @@ def parse_graphql_telemetry(
       uptime_days=uptime_days,
       top_languages=top_languages,
       synced_date_utc=reference_now.strftime("%Y-%m-%d"),
-      daily_verse=select_daily_verse(verses, reference_now.date()),
+      daily_verse=select_random_verse(
+          verses, exclude_text=exclude_verse_text, rng=rng
+      ),
   )
 
 
@@ -407,6 +436,7 @@ def fetch_github_telemetry(
     username: str,
     token: str,
     verses: tuple[Verse, ...] = (DEFAULT_VERSE,),
+    exclude_verse_text: str | None = None,
     timeout_seconds: int = 20,
 ) -> ProfileTelemetry:
   """Queries the GitHub GraphQL API for public profile telemetry.
@@ -414,7 +444,8 @@ def fetch_github_telemetry(
   Args:
     username: GitHub username to query.
     token: GitHub authentication token (e.g., GITHUB_TOKEN in Actions).
-    verses: Curated verse pool used to pick the daily poetic line.
+    verses: Curated verse pool used to randomly pick the daily poetic line.
+    exclude_verse_text: Previously displayed verse text to avoid repeating.
     timeout_seconds: HTTP request timeout in seconds.
 
   Returns:
@@ -451,7 +482,12 @@ def fetch_github_telemetry(
     raise RuntimeError(f"Network error contacting GitHub API: {exc}") from exc
 
   try:
-    return parse_graphql_telemetry(payload, username, verses=verses)
+    return parse_graphql_telemetry(
+        payload,
+        username,
+        verses=verses,
+        exclude_verse_text=exclude_verse_text,
+    )
   except ValueError as exc:
     raise RuntimeError(str(exc)) from exc
 
@@ -459,9 +495,11 @@ def fetch_github_telemetry(
 def build_demo_telemetry(
     username: str = DEFAULT_USERNAME,
     verses: tuple[Verse, ...] = (DEFAULT_VERSE,),
+    exclude_verse_text: str | None = None,
     now_utc: datetime | None = None,
+    rng: random.Random | None = None,
 ) -> ProfileTelemetry:
-  """Builds deterministic sample telemetry for offline local previewing."""
+  """Builds sample telemetry with a randomly chosen verse for local preview."""
   reference_now = now_utc or datetime.now(timezone.utc)
   sample_30 = (
       1, 0, 2, 4, 1, 0, 3, 8, 5, 2,
@@ -480,7 +518,9 @@ def build_demo_telemetry(
           LanguageShare(name="Other", percentage=13.0, color="#8b949e"),
       ),
       synced_date_utc=reference_now.strftime("%Y-%m-%d"),
-      daily_verse=select_daily_verse(verses, reference_now.date()),
+      daily_verse=select_random_verse(
+          verses, exclude_text=exclude_verse_text, rng=rng
+      ),
   )
 
 
@@ -543,7 +583,7 @@ def build_language_bar_svg(
     languages: tuple[LanguageShare, ...],
     palette: ThemePalette,
     x_start: float = 478.0,
-    y_pos: float = 198.0,
+    y_pos: float = 183.0,
     total_width: float = 332.0,
     height: float = 7.0,
 ) -> str:
@@ -597,7 +637,7 @@ def render_svg(telemetry: ProfileTelemetry, palette: ThemePalette) -> str:
   esc_verse_text = html.escape(telemetry.daily_verse.text, quote=True)
   esc_verse_author = html.escape(telemetry.daily_verse.author, quote=True)
   author_markup = (
-      f'<text x="796" y="244" fill="{p.muted}" font-size="12" '
+      f'<text x="796" y="250" fill="{p.muted}" font-size="12" '
       f'text-anchor="end" class="verse">— {esc_verse_author}</text>'
       if esc_verse_author
       else ""
@@ -652,8 +692,8 @@ def render_svg(telemetry: ProfileTelemetry, palette: ThemePalette) -> str:
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
     }}
     .verse {{
-      font-family: "Songti SC", "STSong", "Noto Serif CJK SC", "PingFang SC", "Microsoft YaHei", Georgia, serif;
-      letter-spacing: 0.4px;
+      font-family: "Songti TC", "Songti SC", "STSong", "PMingLiU", "Noto Serif CJK TC", "Noto Serif CJK SC", "PingFang TC", "Microsoft JhengHei", "Microsoft YaHei", Georgia, serif;
+      letter-spacing: 0.2px;
     }}
     @keyframes traceMove {{
       0% {{ stroke-dashoffset: 380; }}
@@ -781,31 +821,32 @@ def render_svg(telemetry: ProfileTelemetry, palette: ThemePalette) -> str:
   <text x="235" y="247" fill="{p.muted}" font-size="12" text-anchor="middle" class="mono">30D COMMIT HEARTBEAT · PEAK {telemetry.peak_daily_commits}/d · AVG {telemetry.avg_daily_commits:.1f}/d</text>
 
   <!-- Right terminal vitals telemetry panel. -->
-  <circle cx="484" cy="46" r="4.5" fill="{p.accent_green}" class="twk"/>
-  <text x="498" y="51" fill="{p.text}" font-size="15" font-weight="700" class="mono">{esc_user_upper} // VITALS</text>
-  <text x="478" y="72" fill="{p.muted}" font-size="12" class="sans">Public GitHub telemetry · synced {esc_synced} UTC</text>
+  <circle cx="484" cy="40" r="4.5" fill="{p.accent_green}" class="twk"/>
+  <text x="498" y="45" fill="{p.text}" font-size="15" font-weight="700" class="mono">{esc_user_upper} // VITALS</text>
+  <text x="478" y="65" fill="{p.muted}" font-size="12" class="sans">Public GitHub telemetry · synced {esc_synced} UTC</text>
 
   <g class="mono" font-size="12.5">
-    <text x="478" y="108" fill="{p.accent_purple}" font-weight="600">pulse</text>
-    <text x="810" y="108" fill="{p.accent_green}" text-anchor="end" font-weight="600">{telemetry.peak_daily_commits} peak · {telemetry.avg_daily_commits:.1f}/day</text>
+    <text x="478" y="96" fill="{p.accent_purple}" font-weight="600">pulse</text>
+    <text x="810" y="96" fill="{p.accent_green}" text-anchor="end" font-weight="600">{telemetry.peak_daily_commits} peak · {telemetry.avg_daily_commits:.1f}/day</text>
 
-    <text x="478" y="134" fill="{p.accent_purple}" font-weight="600">commits</text>
-    <text x="810" y="134" fill="{p.text}" text-anchor="end">{telemetry.yearly_commits:,} / yr · {telemetry.current_streak_days}d streak</text>
+    <text x="478" y="121" fill="{p.accent_purple}" font-weight="600">commits</text>
+    <text x="810" y="121" fill="{p.text}" text-anchor="end">{telemetry.yearly_commits:,} / yr · {telemetry.current_streak_days}d streak</text>
 
-    <text x="478" y="160" fill="{p.accent_purple}" font-weight="600">uptime</text>
-    <text x="810" y="160" fill="{p.text}" text-anchor="end">{telemetry.uptime_days:,} days on GitHub</text>
+    <text x="478" y="146" fill="{p.accent_purple}" font-weight="600">uptime</text>
+    <text x="810" y="146" fill="{p.text}" text-anchor="end">{telemetry.uptime_days:,} days on GitHub</text>
 
-    <text x="478" y="186" fill="{p.accent_purple}" font-weight="600">langs</text>
-    <text x="810" y="186" fill="{p.muted}" text-anchor="end">{esc_langs}</text>
+    <text x="478" y="171" fill="{p.accent_purple}" font-weight="600">langs</text>
+    <text x="810" y="171" fill="{p.muted}" text-anchor="end">{esc_langs}</text>
   </g>
 
   <!-- Language proportion bar. -->
 {lang_bar_svg}
 
-  <!-- Daily poetic verse banner. -->
-  <rect x="478" y="222" width="332" height="36" rx="8" fill="{p.panel_bg}" stroke="{p.border}"/>
-  <text x="492" y="244" fill="{p.accent_green}" font-size="13.5" font-weight="700" class="mono">›</text>
-  <text x="506" y="244" fill="{p.text}" font-size="13" class="verse">{esc_verse_text}</text>
+  <!-- Daily poetic verse banner (two-tier layout prevents overflow on long verses). -->
+  <!-- verse: {esc_verse_text} -->
+  <rect x="478" y="205" width="332" height="57" rx="8" fill="{p.panel_bg}" stroke="{p.border}"/>
+  <text x="491" y="228" fill="{p.accent_green}" font-size="13" font-weight="700" class="mono">›</text>
+  <text x="504" y="228" fill="{p.text}" font-size="12.5" class="verse">{esc_verse_text}</text>
   {author_markup}
 </svg>
 """
@@ -868,9 +909,12 @@ def main(argv: list[str] | None = None) -> int:
   """CLI entrypoint."""
   args = parse_args(argv)
   verses = load_verses(args.verses_file)
+  previous_verse = extract_previous_verse_text(args.output_dir / "desk-dark.svg")
   if args.demo:
     telemetry = build_demo_telemetry(
-        username=args.username, verses=verses
+        username=args.username,
+        verses=verses,
+        exclude_verse_text=previous_verse,
     )
   else:
     token = os.environ.get("GITHUB_TOKEN", "").strip()
@@ -885,6 +929,7 @@ def main(argv: list[str] | None = None) -> int:
         username=args.username,
         token=token,
         verses=verses,
+        exclude_verse_text=previous_verse,
     )
 
   dark_path, light_path = write_cards(telemetry, args.output_dir)

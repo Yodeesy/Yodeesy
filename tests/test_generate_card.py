@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+import random
 import sys
 import tempfile
 import unittest
@@ -126,8 +127,10 @@ class GenerateCardTest(unittest.TestCase):
       self.assertIn("YODEESY // VITALS", svg_text)
       self.assertIn(telemetry.daily_verse.text, svg_text)
 
-  def test_verses_catalog_fits_single_line_and_rotates_daily(self) -> None:
-    """All curated verses stay within single-line display width and rotate."""
+  def test_verses_catalog_fits_single_line_and_avoids_immediate_repeat(
+      self,
+  ) -> None:
+    """All curated verses fit the single-line width budget and avoid repeats."""
     verses = gc.load_verses()
     self.assertGreaterEqual(len(verses), 10)
     for verse in verses:
@@ -138,9 +141,21 @@ class GenerateCardTest(unittest.TestCase):
           msg=f"Verse too wide for single-line banner: {verse.text}",
       )
 
-    day_one = gc.select_daily_verse(verses, date(2026, 12, 13))
-    day_two = gc.select_daily_verse(verses, date(2026, 12, 14))
-    self.assertNotEqual(day_one, day_two)
+    rng = random.Random(12345)
+    first = gc.select_random_verse(verses, rng=rng)
+    for _ in range(25):
+      nxt = gc.select_random_verse(verses, exclude_text=first.text, rng=rng)
+      self.assertNotEqual(nxt.text, first.text)
+      first = nxt
+
+  def test_extract_previous_verse_text_roundtrip(self) -> None:
+    """Rendered SVG embeds a verse marker readable by subsequent runs."""
+    verses = gc.load_verses()
+    telemetry = gc.build_demo_telemetry(verses=verses, rng=random.Random(7))
+    with tempfile.TemporaryDirectory() as tmp_dir:
+      dark_path, _ = gc.write_cards(telemetry, Path(tmp_dir))
+      extracted = gc.extract_previous_verse_text(dark_path)
+      self.assertEqual(extracted, telemetry.daily_verse.text)
 
   def test_render_svg_all_zero_commits_shows_sleeping_cat(self) -> None:
     """Zero-commit telemetry renders cleanly and switches the cat to nap mode."""
