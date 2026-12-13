@@ -1,4 +1,4 @@
-"""Unit tests for the cyberpunk split GitHub profile SVG generator."""
+"""Unit tests for the Cyberpunk 2077-styled GitHub profile SVG generator."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import generate_card as gc  # noqa: E402
 
 
 class GenerateCardTest(unittest.TestCase):
-  """Tests telemetry parsing, repo selection, and SVG sanitization rules."""
+  """Tests telemetry parsing, repo attribution, and SVG sanitizer safety."""
 
   def test_compute_current_streak_handles_today_zero_gracefully(self) -> None:
     """Streak continues through yesterday when today has zero commits so far."""
@@ -42,15 +42,93 @@ class GenerateCardTest(unittest.TestCase):
     ]
     self.assertEqual(gc.compute_current_streak(daily), 0)
 
-  def test_select_latest_repo_excludes_profile_repository(self) -> None:
-    """The profile repo (<username>) is skipped in favor of project repos."""
+  def test_select_latest_commit_repo_includes_external_and_skips_private_and_self(
+      self,
+  ) -> None:
+    """Picks newest public committed repo (including external), skipping self/private."""
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
+    contributions = [
+        {
+            "repository": {
+                "name": "Yodeesy",
+                "nameWithOwner": "Yodeesy/Yodeesy",
+                "isPrivate": False,
+                "pushedAt": "2026-12-13T00:00:00Z",
+                "owner": {"login": "Yodeesy"},
+            },
+            "contributions": {"nodes": [{"occurredAt": "2026-12-13T00:00:00Z"}]},
+        },
+        {
+            "repository": {
+                "name": "secret-lab",
+                "nameWithOwner": "AgenticFin/secret-lab",
+                "isPrivate": True,
+                "pushedAt": "2026-12-12T20:00:00Z",
+                "owner": {"login": "AgenticFin"},
+            },
+            "contributions": {"nodes": [{"occurredAt": "2026-12-12T20:00:00Z"}]},
+        },
+        {
+            "repository": {
+                "name": "open-rl-bench",
+                "nameWithOwner": "AgenticFin/open-rl-bench",
+                "isPrivate": False,
+                "pushedAt": "2026-12-11T09:00:00Z",
+                "owner": {"login": "AgenticFin"},
+            },
+            "contributions": {"nodes": [{"occurredAt": "2026-12-11T08:00:00Z"}]},
+        },
+        {
+            "repository": {
+                "name": "Yodeesy.github.io",
+                "nameWithOwner": "Yodeesy/Yodeesy.github.io",
+                "isPrivate": False,
+                "pushedAt": "2026-12-01T12:00:00Z",
+                "owner": {"login": "Yodeesy"},
+            },
+            "contributions": {"nodes": [{"occurredAt": "2026-12-01T12:00:00Z"}]},
+        },
+    ]
+
+    latest = gc.select_latest_commit_repo(contributions, "Yodeesy", now)
+    self.assertIsNotNone(latest)
+    assert latest is not None
+    self.assertEqual(latest.name, "AgenticFin/open-rl-bench")
+    self.assertEqual(latest.updated_label, "2d ago")
+
+  def test_select_latest_commit_repo_omits_owner_prefix_for_own_repo(
+      self,
+  ) -> None:
+    """Owned repositories display concise repo name without username prefix."""
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
+    contributions = [
+        {
+            "repository": {
+                "name": "Yodeesy.github.io",
+                "nameWithOwner": "Yodeesy/Yodeesy.github.io",
+                "isPrivate": False,
+                "pushedAt": "2026-12-12T10:00:00Z",
+                "owner": {"login": "Yodeesy"},
+            },
+            "contributions": {"nodes": [{"occurredAt": "2026-12-12T10:00:00Z"}]},
+        },
+    ]
+    latest = gc.select_latest_commit_repo(contributions, "Yodeesy", now)
+    self.assertIsNotNone(latest)
+    assert latest is not None
+    self.assertEqual(latest.name, "Yodeesy.github.io")
+    self.assertEqual(latest.updated_label, "1d ago")
+
+  def test_select_latest_owned_repo_fallback_excludes_profile_repo(self) -> None:
+    """Owned-repo fallback skips <username> and returns the newest project."""
     now = datetime(2026, 12, 13, 0, 0, tzinfo=timezone.utc)
     repos = [
         {"name": "Yodeesy", "pushedAt": "2026-12-13T00:00:00Z"},
         {"name": "Yodeesy.github.io", "pushedAt": "2026-12-01T12:00:00Z"},
-        {"name": "older-repo", "pushedAt": "2026-10-01T00:00:00Z"},
     ]
-    latest = gc.select_latest_repo(repos, "Yodeesy", now)
+    latest = gc.select_latest_owned_repo(repos, "Yodeesy", now)
+    self.assertIsNotNone(latest)
+    assert latest is not None
     self.assertEqual(latest.name, "Yodeesy.github.io")
     self.assertEqual(latest.updated_label, "12d ago")
 
@@ -64,9 +142,9 @@ class GenerateCardTest(unittest.TestCase):
 
   def test_truncate_repo_name_limits_length(self) -> None:
     """Overlong repository names truncate cleanly with an ellipsis."""
-    short = "Yodeesy.github.io"
+    short = "AgenticFin/open-rl-bench"
     self.assertEqual(gc.truncate_repo_name(short), short)
-    long_name = "federated-reinforcement-learning-benchmark"
+    long_name = "organization-name/federated-reinforcement-learning-benchmark"
     truncated = gc.truncate_repo_name(long_name)
     self.assertEqual(len(truncated), gc.MAX_REPO_DISPLAY_CHARS)
     self.assertTrue(truncated.endswith("…"))
@@ -81,8 +159,10 @@ class GenerateCardTest(unittest.TestCase):
     self.assertEqual([s.name for s in shares], ["Python", "C++", "Other"])
     self.assertEqual(sum(int(s.percentage) for s in shares), 100)
 
-  def test_parse_graphql_telemetry_extracts_stats_and_latest_repo(self) -> None:
-    """GraphQL parsing extracts commits, uptime, languages, and latest repo."""
+  def test_parse_graphql_telemetry_prefers_commit_contributions_repo(
+      self,
+  ) -> None:
+    """GraphQL parsing prefers the newest committed external repo over owned."""
     now = datetime(2026, 12, 13, 0, 0, tzinfo=timezone.utc)
     days = [
         {
@@ -99,18 +179,27 @@ class GenerateCardTest(unittest.TestCase):
                     "contributionCalendar": {
                         "totalContributions": 62,
                         "weeks": [{"contributionDays": days}],
-                    }
+                    },
+                    "commitContributionsByRepository": [
+                        {
+                            "repository": {
+                                "name": "Yquoter",
+                                "nameWithOwner": "Yquoter/Yquoter",
+                                "isPrivate": False,
+                                "pushedAt": "2026-12-12T08:00:00Z",
+                                "owner": {"login": "Yquoter"},
+                            },
+                            "contributions": {
+                                "nodes": [{"occurredAt": "2026-12-12T08:00:00Z"}]
+                            },
+                        },
+                    ],
                 },
                 "repositories": {
                     "nodes": [
                         {
-                            "name": "Yodeesy",
-                            "pushedAt": "2026-12-13T00:00:00Z",
-                            "languages": {"edges": []},
-                        },
-                        {
-                            "name": "SPEAR-FGL",
-                            "pushedAt": "2026-12-10T00:00:00Z",
+                            "name": "Yodeesy.github.io",
+                            "pushedAt": "2026-12-01T00:00:00Z",
                             "languages": {
                                 "edges": [
                                     {
@@ -139,9 +228,16 @@ class GenerateCardTest(unittest.TestCase):
     telemetry = gc.parse_graphql_telemetry(payload, "Yodeesy", now_utc=now)
     self.assertEqual(telemetry.yearly_commits, 62)
     self.assertEqual(len(telemetry.commits_last_30_days), 30)
-    self.assertEqual(telemetry.latest_repo.name, "SPEAR-FGL")
-    self.assertEqual(telemetry.latest_repo.updated_label, "3d ago")
+    self.assertEqual(telemetry.latest_repo.name, "Yquoter/Yquoter")
+    self.assertEqual(telemetry.latest_repo.updated_label, "1d ago")
     self.assertEqual(telemetry.top_languages[0].name, "Python")
+
+  def test_barcode_is_deterministic(self) -> None:
+    """Decorative barcode output stays stable across repeated generations."""
+    first = gc.build_barcode_svg("yodeesy", "#4B4A52")
+    second = gc.build_barcode_svg("yodeesy", "#4B4A52")
+    self.assertEqual(first, second)
+    self.assertIn("<rect", first)
 
   def test_render_svg_is_valid_xml_and_github_sanitizer_safe(self) -> None:
     """Both dark and light SVGs parse as valid XML without forbidden tags."""
@@ -153,8 +249,23 @@ class GenerateCardTest(unittest.TestCase):
       self.assertNotIn("<script", svg_text.lower())
       self.assertNotIn("<animate", svg_text.lower())
       self.assertIn("COMMIT PULSE", svg_text)
-      self.assertIn("YODEESY // STATS", svg_text)
+      self.assertIn("LAST COMMIT", svg_text)
       self.assertIn("Yodeesy.github.io", svg_text)
+
+  def test_render_svg_handles_all_zero_commits(self) -> None:
+    """Zero-commit series renders valid XML without peak marker errors."""
+    telemetry = gc.ProfileTelemetry(
+        username="Yodeesy",
+        commits_last_30_days=tuple([0] * 30),
+        yearly_commits=0,
+        current_streak_days=0,
+        uptime_days=10,
+        top_languages=(),
+        latest_repo=gc.LatestRepo(name="n/a", updated_label="-"),
+        synced_date_utc="2026-12-13",
+    )
+    for palette in (gc.DARK_PALETTE, gc.LIGHT_PALETTE):
+      ET.fromstring(gc.render_svg(telemetry, palette))
 
   def test_write_cards_outputs_both_themes(self) -> None:
     """write_cards creates both profile-dark.svg and profile-light.svg."""

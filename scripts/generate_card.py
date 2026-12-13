@@ -1,10 +1,11 @@
-"""Generates light and dark cyberpunk split-panel GitHub profile SVGs.
+"""Generates light and dark Cyberpunk 2077-styled GitHub profile SVG cards.
 
-Queries public GitHub contribution and repository telemetry via the GitHub
-GraphQL API and renders self-contained static SVG cards featuring a diagonal
-split layout: a 30-day commit heartbeat oscilloscope on the left and public
-telemetry plus the latest pushed repository on the right. Uses only the Python
-standard library and pure CSS keyframes compatible with GitHub's SVG sanitizer.
+Queries public GitHub telemetry via the GraphQL API and renders a diagonal
+split card: a 30-day commit oscilloscope with summary stats on the left, and
+profile stats plus the most recently committed-to repository on the right.
+The palette follows the Cyberpunk 2077 key-art scheme (signal yellow, cyan,
+and red on black). Uses only the Python standard library and pure CSS
+keyframes compatible with GitHub's SVG image sanitizer.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+import hashlib
 import html
 import json
 import os
@@ -25,7 +27,22 @@ GITHUB_GRAPHQL_URL = "https://api.github.com/graphql"
 DEFAULT_USERNAME = "Yodeesy"
 HEARTBEAT_WINDOW_DAYS = 30
 MAX_LANGUAGE_SEGMENTS = 3
-MAX_REPO_DISPLAY_CHARS = 21
+MAX_REPO_DISPLAY_CHARS = 28
+MAX_TITLE_FONT_SIZE = 34.0
+TITLE_WIDTH_BUDGET = 180.0
+
+# Signal colors used inside the always-dark oscilloscope screen.
+SIGNAL_YELLOW = "#FCEE0A"
+SIGNAL_CYAN = "#00F0FF"
+SIGNAL_RED = "#FF003C"
+
+# Card geometry (SVG user units on an 840x280 canvas).
+FRAME_POINTS = "0.75,0.75 811,0.75 839.25,29 839.25,279.25 29,279.25 0.75,251"
+SCOPE_POINTS = "26,48 428,48 440,60 440,170 38,170 26,158"
+WAVE_X_START = 36.0
+WAVE_WIDTH = 394.0
+WAVE_BASELINE = 156.0
+WAVE_MAX_AMPLITUDE = 84.0
 
 # Abbreviated language names keep the telemetry readout compact.
 LANGUAGE_ABBREVIATIONS: dict[str, str] = {
@@ -48,6 +65,22 @@ query($login: String!) {
           contributionDays {
             date
             contributionCount
+          }
+        }
+      }
+      commitContributionsByRepository(maxRepositories: 100) {
+        repository {
+          name
+          nameWithOwner
+          isPrivate
+          pushedAt
+          owner {
+            login
+          }
+        }
+        contributions(first: 1, orderBy: {field: OCCURRED_AT, direction: DESC}) {
+          nodes {
+            occurredAt
           }
         }
       }
@@ -89,7 +122,7 @@ class LanguageShare:
 
 @dataclass(frozen=True)
 class LatestRepo:
-  """Represents the most recently updated public non-profile repository."""
+  """Represents the repository that most recently received the user's commits."""
 
   name: str
   updated_label: str
@@ -123,60 +156,113 @@ class ProfileTelemetry:
 
 @dataclass(frozen=True)
 class ThemePalette:
-  """Color tokens for GitHub dark and tactical light cyberpunk variants."""
+  """Color tokens for the dark (black) and light (signal yellow) variants."""
 
   name: str
-  card_bg: str
   left_bg: str
   right_bg: str
-  panel_bg: str
-  panel_alt: str
-  screen_bg: str
-  border: str
-  grid: str
+  frame_stroke: str
+  accent_a: str
+  marker: str
+  ink: str
   text: str
   muted: str
-  cyan: str
-  crimson: str
-  accent: str
+  label: str
+  red: str
+  glitch_cyan: str
+  glitch_red: str
+  seam: str
+  scope_bg: str
+  scope_border: str
+  scope_grid: str
+  box_bg: str
+  box_border: str
+  box_label: str
+  box_text: str
+  box_meta: str
+  rule: str
+  scanline: str
+  scanline_opacity: float
+  barcode: str
+  hazard_a: str
+  hazard_b: str
+  stat_bars: tuple[str, str, str]
   bar_colors: tuple[str, str, str]
+  bar_track: str
 
 
 DARK_PALETTE = ThemePalette(
     name="dark",
-    card_bg="#08090e",
-    left_bg="#0a101b",
-    right_bg="#140914",
-    panel_bg="#10131d",
-    panel_alt="#171c2b",
-    screen_bg="#060a12",
-    border="#262e44",
-    grid="#172236",
-    text="#eef2ff",
-    muted="#8b95b0",
-    cyan="#00f0ff",
-    crimson="#ff2a6d",
-    accent="#fcee0a",
-    bar_colors=("#00f0ff", "#ff2a6d", "#fcee0a"),
+    left_bg="#0A0A0B",
+    right_bg="#0E0D11",
+    frame_stroke="#2C2B31",
+    accent_a=SIGNAL_YELLOW,
+    marker=SIGNAL_YELLOW,
+    ink=SIGNAL_YELLOW,
+    text="#ECECEF",
+    muted="#807F88",
+    label=SIGNAL_YELLOW,
+    red=SIGNAL_RED,
+    glitch_cyan=SIGNAL_CYAN,
+    glitch_red=SIGNAL_RED,
+    seam=SIGNAL_YELLOW,
+    scope_bg="#050506",
+    scope_border="#0FA9B5",
+    scope_grid="#17191E",
+    box_bg="#121116",
+    box_border=SIGNAL_RED,
+    box_label=SIGNAL_RED,
+    box_text="#F2F2F5",
+    box_meta=SIGNAL_CYAN,
+    rule="#1F1E24",
+    scanline="#FFFFFF",
+    scanline_opacity=0.03,
+    barcode="#4B4A52",
+    hazard_a=SIGNAL_YELLOW,
+    hazard_b="#0E0D11",
+    stat_bars=(SIGNAL_YELLOW, SIGNAL_CYAN, SIGNAL_RED),
+    bar_colors=(SIGNAL_YELLOW, SIGNAL_CYAN, SIGNAL_RED),
+    bar_track="#1B1A20",
 )
 
 LIGHT_PALETTE = ThemePalette(
     name="light",
-    card_bg="#f8fafc",
-    left_bg="#f0f7ff",
-    right_bg="#fff5f7",
-    panel_bg="#ffffff",
-    panel_alt="#e2e8f0",
-    screen_bg="#09111e",
-    border="#cbd5e1",
-    grid="#192842",
-    text="#0f172a",
-    muted="#64748b",
-    cyan="#0284c7",
-    crimson="#e11d48",
-    accent="#ca8a04",
-    bar_colors=("#0284c7", "#e11d48", "#d97706"),
+    left_bg=SIGNAL_YELLOW,
+    right_bg="#F6E70A",
+    frame_stroke="#0A0A0A",
+    accent_a="#0A0A0A",
+    marker="#D1002F",
+    ink="#0A0A0A",
+    text="#0A0A0A",
+    muted="#5E5700",
+    label="#0A0A0A",
+    red="#D1002F",
+    glitch_cyan="#00E1F0",
+    glitch_red=SIGNAL_RED,
+    seam="#0A0A0A",
+    scope_bg="#0A0A0A",
+    scope_border="#0A0A0A",
+    scope_grid="#24231A",
+    box_bg="#0A0A0A",
+    box_border="#0A0A0A",
+    box_label=SIGNAL_RED,
+    box_text=SIGNAL_YELLOW,
+    box_meta=SIGNAL_CYAN,
+    rule="#C9BC00",
+    scanline="#000000",
+    scanline_opacity=0.04,
+    barcode="#0A0A0A",
+    hazard_a="#0A0A0A",
+    hazard_b="#F6E70A",
+    stat_bars=("#0A0A0A", "#00A6B5", "#D1002F"),
+    bar_colors=("#0A0A0A", "#D1002F", "#00A6B5"),
+    bar_track="#DCCE09",
 )
+
+
+def _parse_github_datetime(value: str) -> datetime:
+  """Parses a GitHub ISO-8601 timestamp (with trailing Z) into a datetime."""
+  return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 def compute_current_streak(daily_counts: list[tuple[date, int]]) -> int:
@@ -205,18 +291,18 @@ def compute_current_streak(daily_counts: list[tuple[date, int]]) -> int:
   return streak
 
 
-def format_relative_age(pushed_at_iso: str, reference_now: datetime) -> str:
+def format_relative_age(timestamp_iso: str, reference_now: datetime) -> str:
   """Formats an ISO-8601 timestamp into a concise relative age string.
 
   Args:
-    pushed_at_iso: UTC ISO-8601 timestamp string from GitHub.
+    timestamp_iso: UTC ISO-8601 timestamp string from GitHub.
     reference_now: Current UTC datetime used as reference.
 
   Returns:
     Short relative label such as "today", "3d ago", "2mo ago", or "1y ago".
   """
-  pushed_dt = datetime.fromisoformat(pushed_at_iso.replace("Z", "+00:00"))
-  delta_days = max(0, (reference_now.date() - pushed_dt.date()).days)
+  event_dt = _parse_github_datetime(timestamp_iso)
+  delta_days = max(0, (reference_now.date() - event_dt.date()).days)
   if delta_days == 0:
     return "today"
   if delta_days < 30:
@@ -226,44 +312,95 @@ def format_relative_age(pushed_at_iso: str, reference_now: datetime) -> str:
   return f"{delta_days // 365}y ago"
 
 
-def select_latest_repo(
-    repo_nodes: list[dict[str, Any] | None],
+def select_latest_commit_repo(
+    contribution_nodes: list[dict[str, Any] | None],
     username: str,
     reference_now: datetime,
-) -> LatestRepo:
-  """Selects the most recently pushed public repository excluding the profile.
+) -> LatestRepo | None:
+  """Selects the public repository that most recently received user commits.
 
-  The profile repository (<username>/<username>) is skipped because this
-  workflow updates it daily.
+  Considers every repository the user committed to (own, organization, or
+  third-party). Private repositories are skipped, and so is the profile README
+  repository (<username>/<username>) because it is maintained by this tool.
+  Ties on commit date are broken by the repository's latest push time.
 
   Args:
-    repo_nodes: GraphQL repository node list ordered by PUSHED_AT DESC.
+    contribution_nodes: GraphQL commitContributionsByRepository entries.
     username: Owner's GitHub login.
     reference_now: Current UTC timestamp for relative age computation.
 
   Returns:
-    LatestRepo describing the most recently updated project repository.
+    LatestRepo for the most recent commit target, or None if unavailable.
   """
-  profile_repo_lower = username.lower()
-  fallback: LatestRepo | None = None
+  profile_repo = f"{username}/{username}".lower()
+  best_key: tuple[datetime, datetime] | None = None
+  best_repo: LatestRepo | None = None
 
+  for entry in contribution_nodes:
+    if not entry:
+      continue
+    repo = entry.get("repository") or {}
+    name_with_owner = str(repo.get("nameWithOwner") or "").strip()
+    if not name_with_owner or repo.get("isPrivate"):
+      continue
+    if name_with_owner.lower() == profile_repo:
+      continue
+
+    nodes = (entry.get("contributions") or {}).get("nodes") or []
+    latest_node = nodes[0] if nodes else None
+    if not latest_node or not latest_node.get("occurredAt"):
+      continue
+
+    occurred_iso = str(latest_node["occurredAt"])
+    occurred_dt = _parse_github_datetime(occurred_iso)
+    pushed_raw = repo.get("pushedAt")
+    pushed_dt = _parse_github_datetime(pushed_raw) if pushed_raw else occurred_dt
+    sort_key = (occurred_dt, pushed_dt)
+    if best_key is not None and sort_key <= best_key:
+      continue
+
+    owner_login = str((repo.get("owner") or {}).get("login") or "")
+    is_own_repo = owner_login.lower() == username.lower()
+    display_name = (
+        str(repo.get("name") or name_with_owner)
+        if is_own_repo
+        else name_with_owner
+    )
+    best_key = sort_key
+    best_repo = LatestRepo(
+        name=display_name,
+        updated_label=format_relative_age(occurred_iso, reference_now),
+    )
+
+  return best_repo
+
+
+def select_latest_owned_repo(
+    repo_nodes: list[dict[str, Any] | None],
+    username: str,
+    reference_now: datetime,
+) -> LatestRepo | None:
+  """Selects the most recently pushed owned repository as a fallback.
+
+  Args:
+    repo_nodes: GraphQL repository nodes ordered by PUSHED_AT DESC.
+    username: Owner's GitHub login.
+    reference_now: Current UTC timestamp for relative age computation.
+
+  Returns:
+    LatestRepo for the newest owned non-profile repository, or None.
+  """
   for repo in repo_nodes:
     if not repo:
       continue
     name = str(repo.get("name") or "").strip()
     pushed_at = str(repo.get("pushedAt") or "").strip()
-    if not name or not pushed_at:
+    if not name or not pushed_at or name.lower() == username.lower():
       continue
-    candidate = LatestRepo(
-        name=name,
-        updated_label=format_relative_age(pushed_at, reference_now),
+    return LatestRepo(
+        name=name, updated_label=format_relative_age(pushed_at, reference_now)
     )
-    if name.lower() != profile_repo_lower:
-      return candidate
-    if fallback is None:
-      fallback = candidate
-
-  return fallback or LatestRepo(name=username, updated_label="recent")
+  return None
 
 
 def aggregate_languages(
@@ -281,7 +418,7 @@ def aggregate_languages(
   """
   positive = [(name, size) for name, size in language_bytes.items() if size > 0]
   if not positive:
-    return (LanguageShare(name="Code", percentage=100.0, color="#00f0ff"),)
+    return (LanguageShare(name="Code", percentage=100.0, color=SIGNAL_CYAN),)
 
   positive.sort(key=lambda item: item[1], reverse=True)
   total_bytes = sum(size for _, size in positive)
@@ -291,7 +428,7 @@ def aggregate_languages(
         LanguageShare(
             name=name,
             percentage=round((size / total_bytes) * 100.0, 1),
-            color=language_colors.get(name, "#00f0ff"),
+            color=language_colors.get(name, SIGNAL_CYAN),
         )
         for name, size in positive
     ]
@@ -302,7 +439,7 @@ def aggregate_languages(
         LanguageShare(
             name=name,
             percentage=round((size / total_bytes) * 100.0, 1),
-            color=language_colors.get(name, "#00f0ff"),
+            color=language_colors.get(name, SIGNAL_CYAN),
         )
         for name, size in top_two
     ]
@@ -310,7 +447,7 @@ def aggregate_languages(
         LanguageShare(
             name="Other",
             percentage=round((other_bytes / total_bytes) * 100.0, 1),
-            color="#8b95b0",
+            color="#807F88",
         )
     )
 
@@ -350,11 +487,11 @@ def parse_graphql_telemetry(
     raise ValueError(f"GitHub user '{username}' not found in GraphQL payload.")
 
   reference_now = now_utc or datetime.now(timezone.utc)
-  created_raw = user["createdAt"].replace("Z", "+00:00")
-  created_dt = datetime.fromisoformat(created_raw)
+  created_dt = _parse_github_datetime(user["createdAt"])
   uptime_days = max(1, (reference_now.date() - created_dt.date()).days)
 
-  calendar = user["contributionsCollection"]["contributionCalendar"]
+  collection = user["contributionsCollection"]
+  calendar = collection["contributionCalendar"]
   yearly_commits = int(calendar["totalContributions"])
 
   daily_counts: list[tuple[date, int]] = []
@@ -367,8 +504,6 @@ def parse_graphql_telemetry(
   last_30 = [count for _, count in daily_counts[-HEARTBEAT_WINDOW_DAYS:]]
   if len(last_30) < HEARTBEAT_WINDOW_DAYS:
     last_30 = [0] * (HEARTBEAT_WINDOW_DAYS - len(last_30)) + last_30
-
-  streak = compute_current_streak(daily_counts)
 
   lang_bytes: dict[str, int] = {}
   lang_colors: dict[str, str] = {}
@@ -386,14 +521,21 @@ def parse_graphql_telemetry(
         if node.get("color"):
           lang_colors[name] = node["color"]
 
+  contribution_nodes = collection.get("commitContributionsByRepository") or []
+  latest_repo = (
+      select_latest_commit_repo(contribution_nodes, username, reference_now)
+      or select_latest_owned_repo(repo_nodes, username, reference_now)
+      or LatestRepo(name="n/a", updated_label="-")
+  )
+
   return ProfileTelemetry(
       username=username,
       commits_last_30_days=tuple(last_30),
       yearly_commits=yearly_commits,
-      current_streak_days=streak,
+      current_streak_days=compute_current_streak(daily_counts),
       uptime_days=uptime_days,
       top_languages=aggregate_languages(lang_bytes, lang_colors),
-      latest_repo=select_latest_repo(repo_nodes, username, reference_now),
+      latest_repo=latest_repo,
       synced_date_utc=reference_now.strftime("%Y-%m-%d"),
   )
 
@@ -469,49 +611,70 @@ def build_demo_telemetry(
       top_languages=(
           LanguageShare(name="Python", percentage=70.0, color="#3572A5"),
           LanguageShare(name="C++", percentage=20.0, color="#f34b7d"),
-          LanguageShare(name="Other", percentage=10.0, color="#8b95b0"),
+          LanguageShare(name="Other", percentage=10.0, color="#807F88"),
       ),
       latest_repo=LatestRepo(name="Yodeesy.github.io", updated_label="11d ago"),
       synced_date_utc=reference_now.strftime("%Y-%m-%d"),
   )
 
 
-def build_heartbeat_paths(
+def _normalize_series(commits: tuple[int, ...]) -> tuple[int, ...]:
+  """Ensures the waveform series has at least two samples."""
+  return commits if len(commits) >= 2 else (0, 0)
+
+
+def compute_heartbeat_points(
     commits: tuple[int, ...],
-    x_start: float = 34.0,
-    width: float = 344.0,
-    y_baseline: float = 182.0,
-    max_amplitude: float = 80.0,
-) -> tuple[str, str]:
-  """Builds SVG stroke and filled-area paths for the 30-day commit waveform.
+    x_start: float = WAVE_X_START,
+    width: float = WAVE_WIDTH,
+    y_baseline: float = WAVE_BASELINE,
+    max_amplitude: float = WAVE_MAX_AMPLITUDE,
+) -> list[tuple[float, float]]:
+  """Maps daily commit counts to SVG waveform coordinates.
 
   Args:
     commits: Daily commit counts ordered oldest to newest.
-    x_start: Leftmost SVG x-coordinate inside the oscilloscope viewport.
+    x_start: Leftmost SVG x-coordinate of the waveform.
     width: Horizontal span of the waveform in SVG user units.
-    y_baseline: Baseline SVG y-coordinate representing zero commits.
+    y_baseline: SVG y-coordinate representing zero commits.
     max_amplitude: Maximum upward deflection in SVG user units.
+
+  Returns:
+    List of (x, y) coordinates, one per day.
+  """
+  series = _normalize_series(commits)
+  peak = max(series, default=0)
+  step = width / (len(series) - 1)
+
+  points: list[tuple[float, float]] = []
+  for idx, count in enumerate(series):
+    x = x_start + idx * step
+    if peak > 0 and count > 0:
+      y = y_baseline - (count / peak) * max_amplitude - 4.0
+    else:
+      y = y_baseline
+    points.append((x, y))
+  return points
+
+
+def build_heartbeat_paths(
+    commits: tuple[int, ...],
+    x_start: float = WAVE_X_START,
+    width: float = WAVE_WIDTH,
+    y_baseline: float = WAVE_BASELINE,
+    max_amplitude: float = WAVE_MAX_AMPLITUDE,
+) -> tuple[str, str]:
+  """Builds SVG stroke and filled-area paths for the 30-day commit waveform.
 
   Returns:
     Tuple of (stroke_path, area_path) SVG path data strings.
   """
-  series = commits if len(commits) >= 2 else (0, 0)
-  peak = max(series, default=0)
-  step = width / (len(series) - 1)
-
-  points: list[str] = []
-  for idx, count in enumerate(series):
-    x = x_start + idx * step
-    if peak > 0 and count > 0:
-      amplitude = (count / peak) * max_amplitude
-      y = y_baseline - amplitude - 4.0
-    else:
-      y = y_baseline
-    points.append(f"{x:.1f},{y:.1f}")
-
-  joined = " L ".join(points)
-  stroke_path = f"M {joined}"
+  points = compute_heartbeat_points(
+      commits, x_start, width, y_baseline, max_amplitude
+  )
+  joined = " L ".join(f"{x:.1f},{y:.1f}" for x, y in points)
   area_bottom = y_baseline + 10.0
+  stroke_path = f"M {joined}"
   area_path = (
       f"M {x_start:.1f},{area_bottom:.1f} "
       f"L {joined} "
@@ -540,18 +703,24 @@ def truncate_repo_name(
   return name[: max_chars - 1] + "…"
 
 
+def compute_title_font_size(title: str) -> float:
+  """Scales the headline font size so long usernames stay within budget."""
+  estimated = TITLE_WIDTH_BUDGET / (max(1, len(title)) * 0.58)
+  return round(min(MAX_TITLE_FONT_SIZE, estimated), 1)
+
+
 def build_language_bar_svg(
     languages: tuple[LanguageShare, ...],
     palette: ThemePalette,
-    x_start: float = 456.0,
-    y_pos: float = 185.0,
-    total_width: float = 354.0,
-    height: float = 7.0,
+    x_start: float = 504.0,
+    y_pos: float = 170.0,
+    total_width: float = 310.0,
+    height: float = 6.0,
 ) -> str:
   """Renders the segmented horizontal language bar SVG markup."""
   segments = [
       f'  <rect x="{x_start:.1f}" y="{y_pos:.1f}" width="{total_width:.1f}" '
-      f'height="{height:.1f}" fill="{palette.panel_alt}"/>'
+      f'height="{height:.1f}" fill="{palette.bar_track}"/>'
   ]
 
   gap = 2.0
@@ -575,8 +744,40 @@ def build_language_bar_svg(
   return "\n".join(segments)
 
 
+def build_barcode_svg(
+    seed_text: str,
+    color: str,
+    x_start: float = 706.0,
+    x_end: float = 814.0,
+    y_pos: float = 26.0,
+    height: float = 20.0,
+) -> str:
+  """Renders a deterministic decorative barcode derived from the seed text.
+
+  The pattern is stable for a given seed, so daily regenerations do not
+  produce spurious diffs.
+  """
+  digest = hashlib.sha256(seed_text.encode("utf-8")).digest()
+  bars: list[str] = []
+  cursor_x = x_start
+  idx = 0
+  while True:
+    byte = digest[idx % len(digest)]
+    bar_w = 1 + byte % 3
+    gap = 1 + (byte // 3) % 3
+    if cursor_x + bar_w > x_end:
+      break
+    bars.append(
+        f'  <rect x="{cursor_x:.0f}" y="{y_pos:.0f}" width="{bar_w}" '
+        f'height="{height:.0f}" fill="{color}"/>'
+    )
+    cursor_x += bar_w + gap
+    idx += 1
+  return "\n".join(bars)
+
+
 def render_svg(telemetry: ProfileTelemetry, palette: ThemePalette) -> str:
-  """Renders the complete standalone cyberpunk split SVG card for a theme.
+  """Renders the complete standalone Cyberpunk 2077-styled SVG card.
 
   Args:
     telemetry: Public GitHub metrics to render.
@@ -587,9 +788,26 @@ def render_svg(telemetry: ProfileTelemetry, palette: ThemePalette) -> str:
   """
   p = palette
   uid = p.name
-  wave_path, area_path = build_heartbeat_paths(telemetry.commits_last_30_days)
+  series = _normalize_series(telemetry.commits_last_30_days)
+  points = compute_heartbeat_points(series)
+  wave_path, area_path = build_heartbeat_paths(series)
 
-  esc_user_upper = html.escape(telemetry.username.upper(), quote=True)
+  peak_markup = ""
+  if max(series) > 0:
+    peak_idx = max(range(len(series)), key=lambda i: (series[i], i))
+    peak_x, peak_y = points[peak_idx]
+    peak_markup = (
+        f'    <line x1="{peak_x:.1f}" y1="{peak_y:.1f}" x2="{peak_x:.1f}" '
+        f'y2="{WAVE_BASELINE:.1f}" stroke="{SIGNAL_RED}" stroke-width="1" '
+        'stroke-dasharray="2 3" opacity="0.85"/>\n'
+        f'    <circle cx="{peak_x:.1f}" cy="{peak_y:.1f}" r="3.2" '
+        f'fill="{SIGNAL_RED}"/>'
+    )
+  last_x, last_y = points[-1]
+
+  username_upper = telemetry.username.upper()
+  esc_user_upper = html.escape(username_upper, quote=True)
+  title_size = compute_title_font_size(username_upper)
   esc_langs = html.escape(
       format_language_summary(telemetry.top_languages), quote=True
   )
@@ -598,44 +816,56 @@ def render_svg(telemetry: ProfileTelemetry, palette: ThemePalette) -> str:
       truncate_repo_name(telemetry.latest_repo.name), quote=True
   )
   esc_repo_age = html.escape(telemetry.latest_repo.updated_label, quote=True)
+  streak_unit = "DAY" if telemetry.current_streak_days == 1 else "DAYS"
+  uptime_unit = "day" if telemetry.uptime_days == 1 else "days"
   lang_bar_svg = build_language_bar_svg(telemetry.top_languages, p)
+  barcode_svg = build_barcode_svg(telemetry.username.lower(), p.barcode)
 
   return f"""<svg viewBox="0 0 840 280" width="840" height="280" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="{esc_user_upper} GitHub Profile Telemetry">
   <defs>
-    <linearGradient id="{uid}-wave" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#00f0ff" stop-opacity="0.38"/>
-      <stop offset="100%" stop-color="#00f0ff" stop-opacity="0.02"/>
-    </linearGradient>
-    <linearGradient id="{uid}-scan" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#00f0ff" stop-opacity="0"/>
-      <stop offset="85%" stop-color="#00f0ff" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#ff2a6d" stop-opacity="0.72"/>
-    </linearGradient>
-    <clipPath id="{uid}-left">
-      <polygon points="16,1 434,1 386,279 16,279 1,264 1,16"/>
-    </clipPath>
-    <clipPath id="{uid}-right">
-      <polygon points="434,1 824,1 839,16 839,264 824,279 386,279"/>
+    <clipPath id="{uid}-frame">
+      <polygon points="{FRAME_POINTS}"/>
     </clipPath>
     <clipPath id="{uid}-scope">
-      <polygon points="36,78 384,78 384,190 376,198 28,198 28,86"/>
+      <polygon points="{SCOPE_POINTS}"/>
     </clipPath>
+    <linearGradient id="{uid}-area" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="{SIGNAL_CYAN}" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="{SIGNAL_CYAN}" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="{uid}-scan" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="{SIGNAL_YELLOW}" stop-opacity="0"/>
+      <stop offset="88%" stop-color="{SIGNAL_YELLOW}" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="{SIGNAL_YELLOW}" stop-opacity="0.65"/>
+    </linearGradient>
+    <pattern id="{uid}-scanlines" width="4" height="4" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1" fill="{p.scanline}" fill-opacity="{p.scanline_opacity}"/>
+    </pattern>
+    <pattern id="{uid}-hazard" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="10" height="10" fill="{p.hazard_b}"/>
+      <rect width="5" height="10" fill="{p.hazard_a}"/>
+    </pattern>
   </defs>
 
   <style>
     .mono {{
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }}
     .sans {{
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
     }}
+    .display {{
+      font-family: "Bahnschrift", "DIN Condensed", "DIN Alternate", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+      font-stretch: condensed;
+      font-weight: 700;
+    }}
     @keyframes traceMove {{
-      0% {{ stroke-dashoffset: 640; }}
-      100% {{ stroke-dashoffset: 0; }}
+      0% {{ stroke-dashoffset: 100; }}
+      70%, 100% {{ stroke-dashoffset: 0; }}
     }}
     @keyframes scanSlide {{
-      0% {{ transform: translateX(-56px); }}
-      100% {{ transform: translateX(370px); }}
+      0% {{ transform: translateX(-50px); }}
+      100% {{ transform: translateX(420px); }}
     }}
     @keyframes seamJitter {{
       0%, 87%, 100% {{ transform: translateX(0); }}
@@ -643,19 +873,31 @@ def render_svg(telemetry: ProfileTelemetry, palette: ThemePalette) -> str:
       91% {{ transform: translateX(2.5px); }}
       93% {{ transform: translateX(0); }}
     }}
-    @keyframes titleGlitch {{
-      0%, 88%, 100% {{ opacity: 0; transform: translateX(0); }}
-      90% {{ opacity: 0.8; transform: translateX(2.5px); }}
-      92% {{ opacity: 0.55; transform: translateX(-2px); }}
-      94% {{ opacity: 0; }}
+    @keyframes glitchRed {{
+      0%, 90%, 100% {{ opacity: 0; transform: translate(0, 0); }}
+      91% {{ opacity: 0.9; transform: translate(-3px, -1px); }}
+      93% {{ opacity: 0.6; transform: translate(2px, 1px); }}
+      95% {{ opacity: 0; }}
     }}
-    @keyframes pulseDot {{
-      0%, 100% {{ opacity: 0.95; }}
-      50% {{ opacity: 0.25; }}
+    @keyframes glitchCyan {{
+      0%, 90%, 100% {{ opacity: 0; transform: translate(0, 0); }}
+      92% {{ opacity: 0.9; transform: translate(3px, 1px); }}
+      94% {{ opacity: 0.5; transform: translate(-2px, 0); }}
+      96% {{ opacity: 0; }}
+    }}
+    @keyframes flicker {{
+      0%, 95%, 100% {{ opacity: 1; }}
+      96% {{ opacity: 0.55; }}
+      97% {{ opacity: 1; }}
+      98% {{ opacity: 0.75; }}
+    }}
+    @keyframes blink {{
+      0%, 100% {{ opacity: 1; }}
+      50% {{ opacity: 0.2; }}
     }}
     .trace {{
       animation: traceMove 4.4s ease-in-out infinite;
-      stroke-dasharray: 640;
+      stroke-dasharray: 100;
     }}
     .scan {{
       animation: scanSlide 4.4s linear infinite;
@@ -663,94 +905,124 @@ def render_svg(telemetry: ProfileTelemetry, palette: ThemePalette) -> str:
     .seam {{
       animation: seamJitter 5.5s steps(1) infinite;
     }}
-    .gl-echo {{
-      animation: titleGlitch 6s steps(1) infinite;
+    .gl-red {{
+      animation: glitchRed 6s steps(1) infinite;
+      opacity: 0;
     }}
-    .dot {{
-      animation: pulseDot 2.2s ease-in-out infinite;
+    .gl-cyan {{
+      animation: glitchCyan 6s steps(1) infinite;
+      opacity: 0;
+    }}
+    .flicker {{
+      animation: flicker 6s steps(1) infinite;
+    }}
+    .blink {{
+      animation: blink 1.6s ease-in-out infinite;
+    }}
+    @media (prefers-reduced-motion: reduce) {{
+      .trace, .scan, .seam, .gl-red, .gl-cyan, .flicker, .blink {{
+        animation: none;
+      }}
     }}
   </style>
 
-  <!-- Outer chamfered frame. -->
-  <polygon points="16,1 824,1 839,16 839,264 824,279 16,279 1,264 1,16" fill="{p.card_bg}" stroke="{p.border}" stroke-width="1.5"/>
-
-  <!-- Left split panel: 30-day commit heartbeat oscilloscope. -->
-  <g clip-path="url(#{uid}-left)">
-    <rect x="1" y="1" width="438" height="278" fill="{p.left_bg}"/>
-    <circle cx="33" cy="39" r="4" fill="{p.cyan}" class="dot"/>
-    <text x="45" y="44" fill="{p.text}" font-size="14.5" font-weight="700" class="mono">COMMIT PULSE</text>
-    <text x="28" y="65" fill="{p.muted}" font-size="12" class="sans">30-day contribution waveform · 24h sync</text>
-
-    <!-- Oscilloscope screen. -->
-    <polygon points="36,78 384,78 384,190 376,198 28,198 28,86" fill="{p.screen_bg}" stroke="{p.cyan}" stroke-width="1.2"/>
-    <g clip-path="url(#{uid}-scope)">
-      <line x1="28" y1="108" x2="384" y2="108" stroke="{p.grid}" stroke-width="1"/>
-      <line x1="28" y1="145" x2="384" y2="145" stroke="{p.grid}" stroke-width="1"/>
-      <line x1="28" y1="182" x2="384" y2="182" stroke="{p.grid}" stroke-width="1"/>
-      <line x1="87" y1="78" x2="87" y2="198" stroke="{p.grid}" stroke-width="1"/>
-      <line x1="146" y1="78" x2="146" y2="198" stroke="{p.grid}" stroke-width="1"/>
-      <line x1="205" y1="78" x2="205" y2="198" stroke="{p.grid}" stroke-width="1"/>
-      <line x1="264" y1="78" x2="264" y2="198" stroke="{p.grid}" stroke-width="1"/>
-      <line x1="323" y1="78" x2="323" y2="198" stroke="{p.grid}" stroke-width="1"/>
-      <path d="{area_path}" fill="url(#{uid}-wave)"/>
-      <path d="{wave_path}" fill="none" stroke="#00f0ff" stroke-width="1.2" opacity="0.32"/>
-      <path d="{wave_path}" fill="none" stroke="#00f0ff" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" class="trace"/>
-      <rect x="28" y="78" width="48" height="120" fill="url(#{uid}-scan)" class="scan"/>
-      <circle cx="373" cy="90" r="2.8" fill="#ff2a6d" class="dot"/>
+  <!-- Card surfaces, diagonal seam, and scanline overlay. -->
+  <g clip-path="url(#{uid}-frame)">
+    <polygon points="0,0 482,0 450,280 0,280" fill="{p.left_bg}"/>
+    <polygon points="482,0 840,0 840,280 450,280" fill="{p.right_bg}"/>
+    <g class="seam">
+      <polygon points="478,0 486,0 454,280 446,280" fill="{p.seam}"/>
+      <line x1="472" y1="0" x2="440" y2="280" stroke="{p.glitch_red}" stroke-width="1.2" opacity="0.85"/>
+      <line x1="492" y1="0" x2="460" y2="280" stroke="{p.glitch_cyan}" stroke-width="1.2" opacity="0.85"/>
+      <rect x="458" y="58" width="38" height="3" fill="{p.glitch_red}"/>
+      <rect x="452" y="132" width="40" height="3" fill="{p.glitch_cyan}"/>
+      <rect x="444" y="214" width="34" height="3" fill="{p.seam}"/>
     </g>
-
-    <text x="28" y="227" fill="{p.text}" font-size="12.5" font-weight="600" class="mono">PEAK {telemetry.peak_daily_commits}/day · AVG {telemetry.avg_daily_commits:.1f}/day</text>
-    <text x="28" y="250" fill="{p.muted}" font-size="12" class="mono">WINDOW: 30 DAYS · UTC</text>
+    <rect width="840" height="280" fill="url(#{uid}-scanlines)"/>
   </g>
 
-  <!-- Right split panel background and edge accents. -->
-  <g clip-path="url(#{uid}-right)">
-    <rect x="384" y="1" width="455" height="278" fill="{p.right_bg}"/>
-    <rect x="833" y="26" width="5" height="86" fill="{p.crimson}"/>
-    <rect x="833" y="122" width="5" height="32" fill="{p.accent}"/>
+  <!-- Outer frame and corner accents. -->
+  <polygon points="{FRAME_POINTS}" fill="none" stroke="{p.frame_stroke}" stroke-width="1.5"/>
+  <polyline points="1.5,46 1.5,1.5 140,1.5" fill="none" stroke="{p.accent_a}" stroke-width="3"/>
+  <polyline points="796,278.5 838.5,278.5 838.5,236" fill="none" stroke="{p.red}" stroke-width="3"/>
+
+  <!-- Left panel header. -->
+  <rect x="26" y="25" width="8" height="8" fill="{p.marker}"/>
+  <text x="42" y="33" fill="{p.ink}" font-size="13" font-weight="700" letter-spacing="2" class="mono">COMMIT PULSE</text>
+  <text x="440" y="33" fill="{p.muted}" font-size="12" text-anchor="end" letter-spacing="1" class="mono">LAST 30 DAYS · UTC</text>
+
+  <!-- 30-day commit oscilloscope. -->
+  <polygon points="{SCOPE_POINTS}" fill="{p.scope_bg}"/>
+  <g clip-path="url(#{uid}-scope)">
+    <line x1="26" y1="72" x2="440" y2="72" stroke="{p.scope_grid}" stroke-width="1"/>
+    <line x1="26" y1="100" x2="440" y2="100" stroke="{p.scope_grid}" stroke-width="1"/>
+    <line x1="26" y1="128" x2="440" y2="128" stroke="{p.scope_grid}" stroke-width="1"/>
+    <line x1="26" y1="156" x2="440" y2="156" stroke="{p.scope_grid}" stroke-width="1"/>
+    <line x1="95" y1="48" x2="95" y2="170" stroke="{p.scope_grid}" stroke-width="1"/>
+    <line x1="164" y1="48" x2="164" y2="170" stroke="{p.scope_grid}" stroke-width="1"/>
+    <line x1="233" y1="48" x2="233" y2="170" stroke="{p.scope_grid}" stroke-width="1"/>
+    <line x1="302" y1="48" x2="302" y2="170" stroke="{p.scope_grid}" stroke-width="1"/>
+    <line x1="371" y1="48" x2="371" y2="170" stroke="{p.scope_grid}" stroke-width="1"/>
+    <path d="{area_path}" fill="url(#{uid}-area)"/>
+    <path d="{wave_path}" fill="none" stroke="{SIGNAL_CYAN}" stroke-width="1" opacity="0.3"/>
+    <path d="{wave_path}" fill="none" stroke="{SIGNAL_CYAN}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace"/>
+{peak_markup}
+    <circle cx="{last_x:.1f}" cy="{last_y:.1f}" r="2.6" fill="{SIGNAL_CYAN}" class="blink"/>
+    <rect x="26" y="48" width="44" height="122" fill="url(#{uid}-scan)" class="scan"/>
+  </g>
+  <polygon points="{SCOPE_POINTS}" fill="none" stroke="{p.scope_border}" stroke-width="1.2"/>
+
+  <g class="mono" font-size="12" fill="{p.muted}" letter-spacing="1">
+    <text x="26" y="186">-30D</text>
+    <text x="233" y="186" text-anchor="middle">-15D</text>
+    <text x="440" y="186" text-anchor="end">NOW</text>
   </g>
 
-  <!-- Outer chamfered border stroke and corner frame brackets. -->
-  <polygon points="16,1 824,1 839,16 839,264 824,279 16,279 1,264 1,16" fill="none" stroke="{p.border}" stroke-width="1.5"/>
-  <polyline points="1,34 1,16 16,1 48,1" fill="none" stroke="{p.cyan}" stroke-width="2.2"/>
-  <polyline points="792,279 824,279 839,264 839,246" fill="none" stroke="{p.crimson}" stroke-width="2.2"/>
+  <!-- Left summary stats. -->
+  <rect x="26" y="204" width="2" height="50" fill="{p.stat_bars[0]}"/>
+  <text x="38" y="218" fill="{p.muted}" font-size="12" letter-spacing="1.5" class="mono">PEAK</text>
+  <text x="38" y="250" fill="{p.ink}" class="display"><tspan font-size="30">{telemetry.peak_daily_commits}</tspan><tspan dx="5" font-size="12" fill="{p.muted}" class="mono">/DAY</tspan></text>
 
-  <!-- Diagonal chromatic glitch seam. -->
-  <g class="seam">
-    <line x1="434" y1="2" x2="386" y2="278" stroke="{p.crimson}" stroke-width="2.8"/>
-    <line x1="438" y1="2" x2="390" y2="278" stroke="{p.cyan}" stroke-width="1.3" opacity="0.78"/>
-    <rect x="404" y="64" width="36" height="3.5" fill="{p.accent}"/>
-    <rect x="392" y="138" width="42" height="3.5" fill="{p.crimson}"/>
-    <rect x="384" y="206" width="34" height="3.5" fill="{p.cyan}"/>
-  </g>
+  <rect x="166" y="204" width="2" height="50" fill="{p.stat_bars[1]}"/>
+  <text x="178" y="218" fill="{p.muted}" font-size="12" letter-spacing="1.5" class="mono">AVG</text>
+  <text x="178" y="250" fill="{p.ink}" class="display"><tspan font-size="30">{telemetry.avg_daily_commits:.1f}</tspan><tspan dx="5" font-size="12" fill="{p.muted}" class="mono">/DAY</tspan></text>
 
-  <!-- Right telemetry readout. -->
-  <text x="456" y="44" fill="{p.cyan}" font-size="15" font-weight="700" class="mono gl-echo">{esc_user_upper} // STATS</text>
-  <text x="456" y="44" fill="{p.text}" font-size="15" font-weight="700" class="mono">{esc_user_upper} // STATS</text>
-  <text x="456" y="65" fill="{p.muted}" font-size="12" class="sans">Public GitHub telemetry · synced {esc_synced} UTC</text>
+  <rect x="306" y="204" width="2" height="50" fill="{p.stat_bars[2]}"/>
+  <text x="318" y="218" fill="{p.muted}" font-size="12" letter-spacing="1.5" class="mono">STREAK</text>
+  <text x="318" y="250" fill="{p.ink}" class="display"><tspan font-size="30">{telemetry.current_streak_days}</tspan><tspan dx="5" font-size="12" fill="{p.muted}" class="mono">{streak_unit}</tspan></text>
 
+  <!-- Right panel headline with chromatic offset. -->
+{barcode_svg}
+  <text x="506" y="56" fill="{p.glitch_cyan}" font-size="{title_size}" letter-spacing="3" class="display">{esc_user_upper}</text>
+  <text x="504" y="54" fill="{p.glitch_red}" font-size="{title_size}" letter-spacing="3" class="display gl-red">{esc_user_upper}</text>
+  <text x="504" y="54" fill="{p.glitch_cyan}" font-size="{title_size}" letter-spacing="3" class="display gl-cyan">{esc_user_upper}</text>
+  <text x="504" y="54" fill="{p.ink}" font-size="{title_size}" letter-spacing="3" class="display flicker">{esc_user_upper}</text>
+  <text x="504" y="76" fill="{p.muted}" font-size="12" class="sans">GitHub telemetry · synced {esc_synced} UTC</text>
+
+  <!-- Profile stats. -->
   <g class="mono" font-size="12.5">
-    <text x="456" y="98" fill="{p.accent}" font-weight="700">pulse</text>
-    <text x="810" y="98" fill="{p.crimson}" text-anchor="end" font-weight="700">{telemetry.peak_daily_commits} peak · {telemetry.avg_daily_commits:.1f}/day</text>
+    <text x="504" y="108" fill="{p.label}" font-weight="700" letter-spacing="1">COMMITS</text>
+    <text x="814" y="108" fill="{p.text}" text-anchor="end">{telemetry.yearly_commits:,} this year</text>
+    <line x1="504" y1="117" x2="814" y2="117" stroke="{p.rule}" stroke-width="1"/>
 
-    <text x="456" y="123" fill="{p.accent}" font-weight="700">commits</text>
-    <text x="810" y="123" fill="{p.text}" text-anchor="end">{telemetry.yearly_commits:,} / yr · {telemetry.current_streak_days}d streak</text>
+    <text x="504" y="134" fill="{p.label}" font-weight="700" letter-spacing="1">UPTIME</text>
+    <text x="814" y="134" fill="{p.text}" text-anchor="end">{telemetry.uptime_days:,} {uptime_unit}</text>
+    <line x1="504" y1="143" x2="814" y2="143" stroke="{p.rule}" stroke-width="1"/>
 
-    <text x="456" y="148" fill="{p.accent}" font-weight="700">uptime</text>
-    <text x="810" y="148" fill="{p.text}" text-anchor="end">{telemetry.uptime_days:,} days on GitHub</text>
-
-    <text x="456" y="173" fill="{p.accent}" font-weight="700">langs</text>
-    <text x="810" y="173" fill="{p.muted}" text-anchor="end">{esc_langs}</text>
+    <text x="504" y="160" fill="{p.label}" font-weight="700" letter-spacing="1">LANGS</text>
+    <text x="814" y="160" fill="{p.text}" text-anchor="end">{esc_langs}</text>
   </g>
 
   <!-- Language proportion bar. -->
 {lang_bar_svg}
 
-  <!-- Latest pushed public repository module. -->
-  <polygon points="466,210 810,210 810,248 800,258 456,258 456,220" fill="{p.panel_bg}" stroke="{p.crimson}" stroke-width="1.2"/>
-  <text x="470" y="239" fill="{p.accent}" font-size="12" font-weight="700" class="mono">LAST PUSH ›</text>
-  <text x="556" y="239" fill="{p.text}" font-size="12.5" font-weight="700" class="mono">{esc_repo}</text>
-  <text x="798" y="239" fill="{p.cyan}" font-size="12" text-anchor="end" class="mono">{esc_repo_age}</text>
+  <!-- Most recent commit target repository. -->
+  <polygon points="514,190 814,190 814,242 804,252 504,252 504,200" fill="{p.box_bg}" stroke="{p.box_border}" stroke-width="1.2"/>
+  <text x="518" y="212" fill="{p.box_label}" font-size="12" font-weight="700" letter-spacing="1.5" class="mono">LAST COMMIT</text>
+  <text x="800" y="212" fill="{p.box_meta}" font-size="12" text-anchor="end" class="mono">{esc_repo_age}</text>
+  <text x="518" y="238" fill="{p.box_meta}" font-size="15" font-weight="700" class="mono">›</text>
+  <text x="532" y="238" fill="{p.box_text}" font-size="15" font-weight="700" class="mono">{esc_repo}</text>
+  <rect x="694" y="262" width="96" height="6" fill="url(#{uid}-hazard)"/>
 </svg>
 """
 
@@ -781,7 +1053,7 @@ def write_cards(telemetry: ProfileTelemetry, output_dir: Path) -> tuple[Path, Pa
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
   """Parses command-line arguments for the SVG generator."""
   parser = argparse.ArgumentParser(
-      description="Generate cyberpunk split GitHub profile telemetry SVGs."
+      description="Generate Cyberpunk 2077-styled GitHub profile SVG cards."
   )
   parser.add_argument(
       "--username",

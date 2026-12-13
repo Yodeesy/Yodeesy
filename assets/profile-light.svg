@@ -1,39 +1,48 @@
 <svg viewBox="0 0 840 280" width="840" height="280" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="YODEESY GitHub Profile Telemetry">
   <defs>
-    <linearGradient id="light-wave" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#00f0ff" stop-opacity="0.38"/>
-      <stop offset="100%" stop-color="#00f0ff" stop-opacity="0.02"/>
-    </linearGradient>
-    <linearGradient id="light-scan" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#00f0ff" stop-opacity="0"/>
-      <stop offset="85%" stop-color="#00f0ff" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#ff2a6d" stop-opacity="0.72"/>
-    </linearGradient>
-    <clipPath id="light-left">
-      <polygon points="16,1 434,1 386,279 16,279 1,264 1,16"/>
-    </clipPath>
-    <clipPath id="light-right">
-      <polygon points="434,1 824,1 839,16 839,264 824,279 386,279"/>
+    <clipPath id="light-frame">
+      <polygon points="0.75,0.75 811,0.75 839.25,29 839.25,279.25 29,279.25 0.75,251"/>
     </clipPath>
     <clipPath id="light-scope">
-      <polygon points="36,78 384,78 384,190 376,198 28,198 28,86"/>
+      <polygon points="26,48 428,48 440,60 440,170 38,170 26,158"/>
     </clipPath>
+    <linearGradient id="light-area" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#00F0FF" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#00F0FF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="light-scan" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FCEE0A" stop-opacity="0"/>
+      <stop offset="88%" stop-color="#FCEE0A" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#FCEE0A" stop-opacity="0.65"/>
+    </linearGradient>
+    <pattern id="light-scanlines" width="4" height="4" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1" fill="#000000" fill-opacity="0.04"/>
+    </pattern>
+    <pattern id="light-hazard" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="10" height="10" fill="#F6E70A"/>
+      <rect width="5" height="10" fill="#0A0A0A"/>
+    </pattern>
   </defs>
 
   <style>
     .mono {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
     .sans {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
     }
+    .display {
+      font-family: "Bahnschrift", "DIN Condensed", "DIN Alternate", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+      font-stretch: condensed;
+      font-weight: 700;
+    }
     @keyframes traceMove {
-      0% { stroke-dashoffset: 640; }
-      100% { stroke-dashoffset: 0; }
+      0% { stroke-dashoffset: 100; }
+      70%, 100% { stroke-dashoffset: 0; }
     }
     @keyframes scanSlide {
-      0% { transform: translateX(-56px); }
-      100% { transform: translateX(370px); }
+      0% { transform: translateX(-50px); }
+      100% { transform: translateX(420px); }
     }
     @keyframes seamJitter {
       0%, 87%, 100% { transform: translateX(0); }
@@ -41,19 +50,31 @@
       91% { transform: translateX(2.5px); }
       93% { transform: translateX(0); }
     }
-    @keyframes titleGlitch {
-      0%, 88%, 100% { opacity: 0; transform: translateX(0); }
-      90% { opacity: 0.8; transform: translateX(2.5px); }
-      92% { opacity: 0.55; transform: translateX(-2px); }
-      94% { opacity: 0; }
+    @keyframes glitchRed {
+      0%, 90%, 100% { opacity: 0; transform: translate(0, 0); }
+      91% { opacity: 0.9; transform: translate(-3px, -1px); }
+      93% { opacity: 0.6; transform: translate(2px, 1px); }
+      95% { opacity: 0; }
     }
-    @keyframes pulseDot {
-      0%, 100% { opacity: 0.95; }
-      50% { opacity: 0.25; }
+    @keyframes glitchCyan {
+      0%, 90%, 100% { opacity: 0; transform: translate(0, 0); }
+      92% { opacity: 0.9; transform: translate(3px, 1px); }
+      94% { opacity: 0.5; transform: translate(-2px, 0); }
+      96% { opacity: 0; }
+    }
+    @keyframes flicker {
+      0%, 95%, 100% { opacity: 1; }
+      96% { opacity: 0.55; }
+      97% { opacity: 1; }
+      98% { opacity: 0.75; }
+    }
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.2; }
     }
     .trace {
       animation: traceMove 4.4s ease-in-out infinite;
-      stroke-dasharray: 640;
+      stroke-dasharray: 100;
     }
     .scan {
       animation: scanSlide 4.4s linear infinite;
@@ -61,95 +82,151 @@
     .seam {
       animation: seamJitter 5.5s steps(1) infinite;
     }
-    .gl-echo {
-      animation: titleGlitch 6s steps(1) infinite;
+    .gl-red {
+      animation: glitchRed 6s steps(1) infinite;
+      opacity: 0;
     }
-    .dot {
-      animation: pulseDot 2.2s ease-in-out infinite;
+    .gl-cyan {
+      animation: glitchCyan 6s steps(1) infinite;
+      opacity: 0;
+    }
+    .flicker {
+      animation: flicker 6s steps(1) infinite;
+    }
+    .blink {
+      animation: blink 1.6s ease-in-out infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .trace, .scan, .seam, .gl-red, .gl-cyan, .flicker, .blink {
+        animation: none;
+      }
     }
   </style>
 
-  <!-- Outer chamfered frame. -->
-  <polygon points="16,1 824,1 839,16 839,264 824,279 16,279 1,264 1,16" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
-
-  <!-- Left split panel: 30-day commit heartbeat oscilloscope. -->
-  <g clip-path="url(#light-left)">
-    <rect x="1" y="1" width="438" height="278" fill="#f0f7ff"/>
-    <circle cx="33" cy="39" r="4" fill="#0284c7" class="dot"/>
-    <text x="45" y="44" fill="#0f172a" font-size="14.5" font-weight="700" class="mono">COMMIT PULSE</text>
-    <text x="28" y="65" fill="#64748b" font-size="12" class="sans">30-day contribution waveform · 24h sync</text>
-
-    <!-- Oscilloscope screen. -->
-    <polygon points="36,78 384,78 384,190 376,198 28,198 28,86" fill="#09111e" stroke="#0284c7" stroke-width="1.2"/>
-    <g clip-path="url(#light-scope)">
-      <line x1="28" y1="108" x2="384" y2="108" stroke="#192842" stroke-width="1"/>
-      <line x1="28" y1="145" x2="384" y2="145" stroke="#192842" stroke-width="1"/>
-      <line x1="28" y1="182" x2="384" y2="182" stroke="#192842" stroke-width="1"/>
-      <line x1="87" y1="78" x2="87" y2="198" stroke="#192842" stroke-width="1"/>
-      <line x1="146" y1="78" x2="146" y2="198" stroke="#192842" stroke-width="1"/>
-      <line x1="205" y1="78" x2="205" y2="198" stroke="#192842" stroke-width="1"/>
-      <line x1="264" y1="78" x2="264" y2="198" stroke="#192842" stroke-width="1"/>
-      <line x1="323" y1="78" x2="323" y2="198" stroke="#192842" stroke-width="1"/>
-      <path d="M 34.0,192.0 L 34.0,182.0 L 45.9,164.7 L 57.7,182.0 L 69.6,182.0 L 81.4,151.3 L 93.3,182.0 L 105.2,182.0 L 117.0,164.7 L 128.9,182.0 L 140.8,182.0 L 152.6,182.0 L 164.5,138.0 L 176.3,164.7 L 188.2,182.0 L 200.1,182.0 L 211.9,182.0 L 223.8,151.3 L 235.7,182.0 L 247.5,182.0 L 259.4,182.0 L 271.2,182.0 L 283.1,182.0 L 295.0,164.7 L 306.8,182.0 L 318.7,182.0 L 330.6,182.0 L 342.4,182.0 L 354.3,182.0 L 366.1,98.0 L 378.0,164.7 L 378.0,192.0 Z" fill="url(#light-wave)"/>
-      <path d="M 34.0,182.0 L 45.9,164.7 L 57.7,182.0 L 69.6,182.0 L 81.4,151.3 L 93.3,182.0 L 105.2,182.0 L 117.0,164.7 L 128.9,182.0 L 140.8,182.0 L 152.6,182.0 L 164.5,138.0 L 176.3,164.7 L 188.2,182.0 L 200.1,182.0 L 211.9,182.0 L 223.8,151.3 L 235.7,182.0 L 247.5,182.0 L 259.4,182.0 L 271.2,182.0 L 283.1,182.0 L 295.0,164.7 L 306.8,182.0 L 318.7,182.0 L 330.6,182.0 L 342.4,182.0 L 354.3,182.0 L 366.1,98.0 L 378.0,164.7" fill="none" stroke="#00f0ff" stroke-width="1.2" opacity="0.32"/>
-      <path d="M 34.0,182.0 L 45.9,164.7 L 57.7,182.0 L 69.6,182.0 L 81.4,151.3 L 93.3,182.0 L 105.2,182.0 L 117.0,164.7 L 128.9,182.0 L 140.8,182.0 L 152.6,182.0 L 164.5,138.0 L 176.3,164.7 L 188.2,182.0 L 200.1,182.0 L 211.9,182.0 L 223.8,151.3 L 235.7,182.0 L 247.5,182.0 L 259.4,182.0 L 271.2,182.0 L 283.1,182.0 L 295.0,164.7 L 306.8,182.0 L 318.7,182.0 L 330.6,182.0 L 342.4,182.0 L 354.3,182.0 L 366.1,98.0 L 378.0,164.7" fill="none" stroke="#00f0ff" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" class="trace"/>
-      <rect x="28" y="78" width="48" height="120" fill="url(#light-scan)" class="scan"/>
-      <circle cx="373" cy="90" r="2.8" fill="#ff2a6d" class="dot"/>
+  <!-- Card surfaces, diagonal seam, and scanline overlay. -->
+  <g clip-path="url(#light-frame)">
+    <polygon points="0,0 482,0 450,280 0,280" fill="#FCEE0A"/>
+    <polygon points="482,0 840,0 840,280 450,280" fill="#F6E70A"/>
+    <g class="seam">
+      <polygon points="478,0 486,0 454,280 446,280" fill="#0A0A0A"/>
+      <line x1="472" y1="0" x2="440" y2="280" stroke="#FF003C" stroke-width="1.2" opacity="0.85"/>
+      <line x1="492" y1="0" x2="460" y2="280" stroke="#00E1F0" stroke-width="1.2" opacity="0.85"/>
+      <rect x="458" y="58" width="38" height="3" fill="#FF003C"/>
+      <rect x="452" y="132" width="40" height="3" fill="#00E1F0"/>
+      <rect x="444" y="214" width="34" height="3" fill="#0A0A0A"/>
     </g>
-
-    <text x="28" y="227" fill="#0f172a" font-size="12.5" font-weight="600" class="mono">PEAK 6/day · AVG 0.6/day</text>
-    <text x="28" y="250" fill="#64748b" font-size="12" class="mono">WINDOW: 30 DAYS · UTC</text>
+    <rect width="840" height="280" fill="url(#light-scanlines)"/>
   </g>
 
-  <!-- Right split panel background and edge accents. -->
-  <g clip-path="url(#light-right)">
-    <rect x="384" y="1" width="455" height="278" fill="#fff5f7"/>
-    <rect x="833" y="26" width="5" height="86" fill="#e11d48"/>
-    <rect x="833" y="122" width="5" height="32" fill="#ca8a04"/>
+  <!-- Outer frame and corner accents. -->
+  <polygon points="0.75,0.75 811,0.75 839.25,29 839.25,279.25 29,279.25 0.75,251" fill="none" stroke="#0A0A0A" stroke-width="1.5"/>
+  <polyline points="1.5,46 1.5,1.5 140,1.5" fill="none" stroke="#0A0A0A" stroke-width="3"/>
+  <polyline points="796,278.5 838.5,278.5 838.5,236" fill="none" stroke="#D1002F" stroke-width="3"/>
+
+  <!-- Left panel header. -->
+  <rect x="26" y="25" width="8" height="8" fill="#D1002F"/>
+  <text x="42" y="33" fill="#0A0A0A" font-size="13" font-weight="700" letter-spacing="2" class="mono">COMMIT PULSE</text>
+  <text x="440" y="33" fill="#5E5700" font-size="12" text-anchor="end" letter-spacing="1" class="mono">LAST 30 DAYS · UTC</text>
+
+  <!-- 30-day commit oscilloscope. -->
+  <polygon points="26,48 428,48 440,60 440,170 38,170 26,158" fill="#0A0A0A"/>
+  <g clip-path="url(#light-scope)">
+    <line x1="26" y1="72" x2="440" y2="72" stroke="#24231A" stroke-width="1"/>
+    <line x1="26" y1="100" x2="440" y2="100" stroke="#24231A" stroke-width="1"/>
+    <line x1="26" y1="128" x2="440" y2="128" stroke="#24231A" stroke-width="1"/>
+    <line x1="26" y1="156" x2="440" y2="156" stroke="#24231A" stroke-width="1"/>
+    <line x1="95" y1="48" x2="95" y2="170" stroke="#24231A" stroke-width="1"/>
+    <line x1="164" y1="48" x2="164" y2="170" stroke="#24231A" stroke-width="1"/>
+    <line x1="233" y1="48" x2="233" y2="170" stroke="#24231A" stroke-width="1"/>
+    <line x1="302" y1="48" x2="302" y2="170" stroke="#24231A" stroke-width="1"/>
+    <line x1="371" y1="48" x2="371" y2="170" stroke="#24231A" stroke-width="1"/>
+    <path d="M 36.0,166.0 L 36.0,156.0 L 49.6,138.0 L 63.2,156.0 L 76.8,156.0 L 90.3,124.0 L 103.9,156.0 L 117.5,156.0 L 131.1,138.0 L 144.7,156.0 L 158.3,156.0 L 171.9,156.0 L 185.4,110.0 L 199.0,138.0 L 212.6,156.0 L 226.2,156.0 L 239.8,156.0 L 253.4,124.0 L 267.0,156.0 L 280.6,156.0 L 294.1,156.0 L 307.7,156.0 L 321.3,156.0 L 334.9,138.0 L 348.5,156.0 L 362.1,156.0 L 375.7,156.0 L 389.2,156.0 L 402.8,156.0 L 416.4,68.0 L 430.0,138.0 L 430.0,166.0 Z" fill="url(#light-area)"/>
+    <path d="M 36.0,156.0 L 49.6,138.0 L 63.2,156.0 L 76.8,156.0 L 90.3,124.0 L 103.9,156.0 L 117.5,156.0 L 131.1,138.0 L 144.7,156.0 L 158.3,156.0 L 171.9,156.0 L 185.4,110.0 L 199.0,138.0 L 212.6,156.0 L 226.2,156.0 L 239.8,156.0 L 253.4,124.0 L 267.0,156.0 L 280.6,156.0 L 294.1,156.0 L 307.7,156.0 L 321.3,156.0 L 334.9,138.0 L 348.5,156.0 L 362.1,156.0 L 375.7,156.0 L 389.2,156.0 L 402.8,156.0 L 416.4,68.0 L 430.0,138.0" fill="none" stroke="#00F0FF" stroke-width="1" opacity="0.3"/>
+    <path d="M 36.0,156.0 L 49.6,138.0 L 63.2,156.0 L 76.8,156.0 L 90.3,124.0 L 103.9,156.0 L 117.5,156.0 L 131.1,138.0 L 144.7,156.0 L 158.3,156.0 L 171.9,156.0 L 185.4,110.0 L 199.0,138.0 L 212.6,156.0 L 226.2,156.0 L 239.8,156.0 L 253.4,124.0 L 267.0,156.0 L 280.6,156.0 L 294.1,156.0 L 307.7,156.0 L 321.3,156.0 L 334.9,138.0 L 348.5,156.0 L 362.1,156.0 L 375.7,156.0 L 389.2,156.0 L 402.8,156.0 L 416.4,68.0 L 430.0,138.0" fill="none" stroke="#00F0FF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" pathLength="100" class="trace"/>
+    <line x1="416.4" y1="68.0" x2="416.4" y2="156.0" stroke="#FF003C" stroke-width="1" stroke-dasharray="2 3" opacity="0.85"/>
+    <circle cx="416.4" cy="68.0" r="3.2" fill="#FF003C"/>
+    <circle cx="430.0" cy="138.0" r="2.6" fill="#00F0FF" class="blink"/>
+    <rect x="26" y="48" width="44" height="122" fill="url(#light-scan)" class="scan"/>
+  </g>
+  <polygon points="26,48 428,48 440,60 440,170 38,170 26,158" fill="none" stroke="#0A0A0A" stroke-width="1.2"/>
+
+  <g class="mono" font-size="12" fill="#5E5700" letter-spacing="1">
+    <text x="26" y="186">-30D</text>
+    <text x="233" y="186" text-anchor="middle">-15D</text>
+    <text x="440" y="186" text-anchor="end">NOW</text>
   </g>
 
-  <!-- Outer chamfered border stroke and corner frame brackets. -->
-  <polygon points="16,1 824,1 839,16 839,264 824,279 16,279 1,264 1,16" fill="none" stroke="#cbd5e1" stroke-width="1.5"/>
-  <polyline points="1,34 1,16 16,1 48,1" fill="none" stroke="#0284c7" stroke-width="2.2"/>
-  <polyline points="792,279 824,279 839,264 839,246" fill="none" stroke="#e11d48" stroke-width="2.2"/>
+  <!-- Left summary stats. -->
+  <rect x="26" y="204" width="2" height="50" fill="#0A0A0A"/>
+  <text x="38" y="218" fill="#5E5700" font-size="12" letter-spacing="1.5" class="mono">PEAK</text>
+  <text x="38" y="250" fill="#0A0A0A" class="display"><tspan font-size="30">6</tspan><tspan dx="5" font-size="12" fill="#5E5700" class="mono">/DAY</tspan></text>
 
-  <!-- Diagonal chromatic glitch seam. -->
-  <g class="seam">
-    <line x1="434" y1="2" x2="386" y2="278" stroke="#e11d48" stroke-width="2.8"/>
-    <line x1="438" y1="2" x2="390" y2="278" stroke="#0284c7" stroke-width="1.3" opacity="0.78"/>
-    <rect x="404" y="64" width="36" height="3.5" fill="#ca8a04"/>
-    <rect x="392" y="138" width="42" height="3.5" fill="#e11d48"/>
-    <rect x="384" y="206" width="34" height="3.5" fill="#0284c7"/>
-  </g>
+  <rect x="166" y="204" width="2" height="50" fill="#00A6B5"/>
+  <text x="178" y="218" fill="#5E5700" font-size="12" letter-spacing="1.5" class="mono">AVG</text>
+  <text x="178" y="250" fill="#0A0A0A" class="display"><tspan font-size="30">0.6</tspan><tspan dx="5" font-size="12" fill="#5E5700" class="mono">/DAY</tspan></text>
 
-  <!-- Right telemetry readout. -->
-  <text x="456" y="44" fill="#0284c7" font-size="15" font-weight="700" class="mono gl-echo">YODEESY // STATS</text>
-  <text x="456" y="44" fill="#0f172a" font-size="15" font-weight="700" class="mono">YODEESY // STATS</text>
-  <text x="456" y="65" fill="#64748b" font-size="12" class="sans">Public GitHub telemetry · synced 2026-12-13 UTC</text>
+  <rect x="306" y="204" width="2" height="50" fill="#D1002F"/>
+  <text x="318" y="218" fill="#5E5700" font-size="12" letter-spacing="1.5" class="mono">STREAK</text>
+  <text x="318" y="250" fill="#0A0A0A" class="display"><tspan font-size="30">1</tspan><tspan dx="5" font-size="12" fill="#5E5700" class="mono">DAY</tspan></text>
 
+  <!-- Right panel headline with chromatic offset. -->
+  <rect x="706" y="26" width="2" height="20" fill="#0A0A0A"/>
+  <rect x="710" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <rect x="716" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <rect x="722" y="26" width="1" height="20" fill="#0A0A0A"/>
+  <rect x="724" y="26" width="1" height="20" fill="#0A0A0A"/>
+  <rect x="728" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <rect x="734" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <rect x="740" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <rect x="744" y="26" width="1" height="20" fill="#0A0A0A"/>
+  <rect x="747" y="26" width="1" height="20" fill="#0A0A0A"/>
+  <rect x="749" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <rect x="755" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <rect x="760" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <rect x="764" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <rect x="768" y="26" width="1" height="20" fill="#0A0A0A"/>
+  <rect x="772" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <rect x="776" y="26" width="1" height="20" fill="#0A0A0A"/>
+  <rect x="780" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <rect x="784" y="26" width="1" height="20" fill="#0A0A0A"/>
+  <rect x="787" y="26" width="1" height="20" fill="#0A0A0A"/>
+  <rect x="790" y="26" width="2" height="20" fill="#0A0A0A"/>
+  <rect x="794" y="26" width="1" height="20" fill="#0A0A0A"/>
+  <rect x="796" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <rect x="802" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <rect x="806" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <rect x="810" y="26" width="3" height="20" fill="#0A0A0A"/>
+  <text x="506" y="56" fill="#00E1F0" font-size="34.0" letter-spacing="3" class="display">YODEESY</text>
+  <text x="504" y="54" fill="#FF003C" font-size="34.0" letter-spacing="3" class="display gl-red">YODEESY</text>
+  <text x="504" y="54" fill="#00E1F0" font-size="34.0" letter-spacing="3" class="display gl-cyan">YODEESY</text>
+  <text x="504" y="54" fill="#0A0A0A" font-size="34.0" letter-spacing="3" class="display flicker">YODEESY</text>
+  <text x="504" y="76" fill="#5E5700" font-size="12" class="sans">GitHub telemetry · synced 2026-12-13 UTC</text>
+
+  <!-- Profile stats. -->
   <g class="mono" font-size="12.5">
-    <text x="456" y="98" fill="#ca8a04" font-weight="700">pulse</text>
-    <text x="810" y="98" fill="#e11d48" text-anchor="end" font-weight="700">6 peak · 0.6/day</text>
+    <text x="504" y="108" fill="#0A0A0A" font-weight="700" letter-spacing="1">COMMITS</text>
+    <text x="814" y="108" fill="#0A0A0A" text-anchor="end">62 this year</text>
+    <line x1="504" y1="117" x2="814" y2="117" stroke="#C9BC00" stroke-width="1"/>
 
-    <text x="456" y="123" fill="#ca8a04" font-weight="700">commits</text>
-    <text x="810" y="123" fill="#0f172a" text-anchor="end">62 / yr · 1d streak</text>
+    <text x="504" y="134" fill="#0A0A0A" font-weight="700" letter-spacing="1">UPTIME</text>
+    <text x="814" y="134" fill="#0A0A0A" text-anchor="end">861 days</text>
+    <line x1="504" y1="143" x2="814" y2="143" stroke="#C9BC00" stroke-width="1"/>
 
-    <text x="456" y="148" fill="#ca8a04" font-weight="700">uptime</text>
-    <text x="810" y="148" fill="#0f172a" text-anchor="end">861 days on GitHub</text>
-
-    <text x="456" y="173" fill="#ca8a04" font-weight="700">langs</text>
-    <text x="810" y="173" fill="#64748b" text-anchor="end">Py 70% · C++ 20% · Other 10%</text>
+    <text x="504" y="160" fill="#0A0A0A" font-weight="700" letter-spacing="1">LANGS</text>
+    <text x="814" y="160" fill="#0A0A0A" text-anchor="end">Py 70% · C++ 20% · Other 10%</text>
   </g>
 
   <!-- Language proportion bar. -->
-  <rect x="456.0" y="185.0" width="354.0" height="7.0" fill="#e2e8f0"/>
-  <rect x="456.0" y="185.0" width="245.0" height="7.0" fill="#0284c7"/>
-  <rect x="703.0" y="185.0" width="70.0" height="7.0" fill="#e11d48"/>
-  <rect x="775.0" y="185.0" width="35.0" height="7.0" fill="#d97706"/>
+  <rect x="504.0" y="170.0" width="310.0" height="6.0" fill="#DCCE09"/>
+  <rect x="504.0" y="170.0" width="214.2" height="6.0" fill="#0A0A0A"/>
+  <rect x="720.2" y="170.0" width="61.2" height="6.0" fill="#D1002F"/>
+  <rect x="783.4" y="170.0" width="30.6" height="6.0" fill="#00A6B5"/>
 
-  <!-- Latest pushed public repository module. -->
-  <polygon points="466,210 810,210 810,248 800,258 456,258 456,220" fill="#ffffff" stroke="#e11d48" stroke-width="1.2"/>
-  <text x="470" y="239" fill="#ca8a04" font-size="12" font-weight="700" class="mono">LAST PUSH ›</text>
-  <text x="556" y="239" fill="#0f172a" font-size="12.5" font-weight="700" class="mono">Yodeesy.github.io</text>
-  <text x="798" y="239" fill="#0284c7" font-size="12" text-anchor="end" class="mono">11d ago</text>
+  <!-- Most recent commit target repository. -->
+  <polygon points="514,190 814,190 814,242 804,252 504,252 504,200" fill="#0A0A0A" stroke="#0A0A0A" stroke-width="1.2"/>
+  <text x="518" y="212" fill="#FF003C" font-size="12" font-weight="700" letter-spacing="1.5" class="mono">LAST COMMIT</text>
+  <text x="800" y="212" fill="#00F0FF" font-size="12" text-anchor="end" class="mono">11d ago</text>
+  <text x="518" y="238" fill="#00F0FF" font-size="15" font-weight="700" class="mono">›</text>
+  <text x="532" y="238" fill="#FCEE0A" font-size="15" font-weight="700" class="mono">Yodeesy.github.io</text>
+  <rect x="694" y="262" width="96" height="6" fill="url(#light-hazard)"/>
 </svg>
